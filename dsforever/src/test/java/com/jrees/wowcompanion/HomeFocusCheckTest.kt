@@ -12,6 +12,14 @@ import org.junit.Test
  * column from the newest quests list, at most [HomeQuests.MAX_TRIES] sends, then a clear give-up.
  */
 class HomeFocusCheckTest {
+    @Test fun explicitHomeOrMinimapFocusCanResumeTheAlreadyFocusedQuestWithoutChangingAutomation() {
+        val hq = HomeQuests()
+        hq.update(doc(92860, 92860 to 8), current = true, now = 0L)
+        assertEquals(FocusTap.Already, hq.tapDisc(92860, live = true, now = 100L))
+        assertEquals(FocusTap.Refused("Waiting for the game"), hq.tapDisc(92860, live = false, now = 100L, explicit = true))
+        assertEquals(FocusTap.Send(92860, 8), hq.tapDisc(92860, live = true, now = 100L, explicit = true))
+    }
+
     private val pad = JSONObject().put("rows", JSONObject().put("qpick", 10).put("qact", 11))
 
     /** a quests document: [quests] = (id, slot) tracked, in log order; [focus] the game's focus (0 none) */

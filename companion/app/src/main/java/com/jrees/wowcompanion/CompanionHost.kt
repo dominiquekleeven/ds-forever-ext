@@ -703,7 +703,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         homeView = HomeView(this, mapView, castView, chatView) { r -> show(r) }
         // LATER item 10 (map session): a tap on a numbered quest bubble, or on a quest in the full map's list, focuses it through
         // Home's ONE focus path (its checks and WCHOME logging); a refusal shows on the map
-        mapView.onFocusQuest = { id -> homeView.focusQuest(id) { mapView.note(it) } }
+        mapView.onFocusQuest = { id -> homeView.focusQuest(id, explicit = true) { mapView.note(it) } }
         mapView.onPushFocus = { id -> homeView.focusQuest(id) { Log.i("WCMAP", "default focus $id: $it") } }
         // ps3 (the user, 2026-11-11): the Polestar row clears the game's focus for a step with no quest in the log (logged only: a
         // refusal such as "In combat" draws no note), and stops a focus check still retrying the step it moved on from
@@ -757,7 +757,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         Roads.files.onLoaded { mapView.postInvalidate() }
         mapView.onProbeOptions = { bits -> worldMapRoom.sendProbeOptions(bits) }   // Map: Sparkles to the add-on (Map.lua mp3)
         worldMapRoom.onLeave = { show(Room.HOME) }
-        worldMapRoom.onFocusQuest = { id -> mapView.psRelease(); homeView.focusQuest(id) { } }
+        worldMapRoom.onFocusQuest = { id -> mapView.psRelease(); homeView.focusQuest(id, explicit = true) { } }
         worldMapRoom.onUntrackQuest = { id -> homeView.untrackQuest(id) { } }
         worldMapRoom.onUnfocusQuest = { id -> mapView.psRelease(); mapView.focusCleared(id); homeView.unfocusQuest(id) { } }
         // ps3 (the user, 2026-11-11): the World map's and the Quests room's own Focus / Remove Focus (QuestPad, sent by the rooms

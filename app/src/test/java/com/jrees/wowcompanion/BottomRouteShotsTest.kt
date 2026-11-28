@@ -31,6 +31,8 @@ class BottomRouteShotsTest {
     private val blue = Color.rgb(143, 184, 232)
     private fun doc() = JSONObject().put("type", "destination").put("v", "dst1").put("on", true)
         .put("c", 0).put("x", 500).put("y", 900)
+    private fun measured() = doc().put("v", "dst2").put("pc", 0)
+        .put("p", JSONArray("[[500,1400],[600,1400],[600,900],[500,900]]"))
     private fun map() = JSONObject().put("ok", true).put("mapID", 42).put("zone", "Synthetic route map")
         .put("x", 0.5).put("y", 0.5).put("wx", 500).put("wy", 1000).put("cont", 0).put("facing", 0)
         .put("rect", JSONObject().put("c", 0).put("t", 1000).put("b", 0).put("l", 2000).put("r", 0))
@@ -115,5 +117,34 @@ class BottomRouteShotsTest {
             for (x in 0 until 500) for (y in listOf(0, 49, 450, 499)) assertEquals(Color.TRANSPARENT, b.getPixel(x, y))
             shot(b, "04_geometry_${angle.toInt()}_${zoom.toInt()}")
         }
+    }
+
+    @Test fun measuredPathUsesTheExistingProjectionOnBothBottomMaps() {
+        Settings.init(app)
+        val room = WorldMapRoomView(app)
+        room.model.maps[42] = WorldMapModel.MapInfo(42, "Synthetic route map", 3, 0, 1002, 668, emptyList(),
+            world = WorldMapModel.World(0, 1000.0, 0.0, 2000.0, 0.0))
+        WorldMapRoomView::class.java.getDeclaredField("artReady").apply { isAccessible = true }.setBoolean(room, true)
+        room.update(map())
+        val home = MapView(app).apply { compact = true; update(map(), 0) }
+        for ((view, route) in listOf(room to room.spfRoute, home to home.spfRoute)) {
+            route.onDoc(doc(), SystemClock.elapsedRealtime()); val goalOnly = render(view)
+            route.onDoc(measured(), SystemClock.elapsedRealtime()); val actualWalk = render(view)
+            assertTrue("measured walking line, not only the destination diamond", count(actualWalk, gold) > count(goalOnly, gold) + 100)
+            assertEquals("no independent second arrow", count(goalOnly, blue), count(actualWalk, blue))
+            route.clear(); val cleared = render(view)
+            assertTrue(count(cleared, gold) < count(actualWalk, gold))
+        }
+        room.backdropDone(lowMemory = true)
+    }
+
+    @Test fun measuredBendsAreDrawnWithoutShortcutsToGoalOrPlayer() {
+        val route = SpfRoute().apply { onDoc(doc().put("v", "dst2").put("x", 400).put("y", 400).put("pc", 0)
+            .put("p", JSONArray("[[100,100],[100,300],[300,300]]")), 100) }
+        val b = Bitmap.createBitmap(500, 500, Bitmap.Config.ARGB_8888)
+        SpfRoutePaint().draw(Canvas(b), route.current(100, 0)!!, RectF(50f, 50f, 450f, 450f), 100) { x, y -> floatArrayOf(x.toFloat(), y.toFloat()) }
+        assertEquals(gold, b.getPixel(100, 200)); assertEquals(gold, b.getPixel(200, 300))
+        assertEquals("never cut across the bend", Color.TRANSPARENT, b.getPixel(200, 200))
+        assertEquals("never connect the measured tail to the goal", Color.TRANSPARENT, b.getPixel(350, 350))
     }
 }

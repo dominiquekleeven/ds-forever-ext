@@ -336,7 +336,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         shown = id
         pl.set(placeOf(id)?.takeIf { it.width() > 0f && it.height() > 0f } ?: RectF(0f, 0f, 1f, 1f))
         nearFor = -1
-        setDrawer(panelWanted())
+        setDrawer(panelWanted(listTarget()?.first ?: id))
         if (region == MapRoomKeys.Region.MAP) refreshTop()
         updateHover(prefer = hoverQuest)
         syncB()
@@ -1103,6 +1103,13 @@ class WorldMapRoomView(context: Context) : View(context) {
         // user after b108: "I dont like that the map slides back in as I move back left, I would rather it slide left when I hit the
         // left side of the map"): the map stays put while it moves inside, slides left as it pushes the drawer's edge, back as it
         // pushes the left edge
+        if (listTarget() != null) {
+            // The quest is the camera target, centered in the map area not covered by the list.
+            val target = (canvasR.left + min(canvasR.right, drawerLeft())) / 2f - artR.centerX()
+            push = target
+            if (target != shiftTo) { shiftFrom = mapShift(); shiftTo = target; shiftAt = System.currentTimeMillis() }
+            return
+        }
         val base = 0f          // (a capital no longer centres left of the drawer: the layered view never moves by itself)
         val keepX = if (region == MapRoomKeys.Region.MAP) curX else litQuest()?.let { lit -> marks().firstOrNull { it.id == lit }?.x }
         push = when {
@@ -1136,6 +1143,12 @@ class WorldMapRoomView(context: Context) : View(context) {
         clampPan(); invalidate()
     }
     private var selQuest = 0
+    private var listMap = 0
+    private fun listTarget(): Pair<Int, Mark>? {
+        if (region != MapRoomKeys.Region.LIST || listMap == 0) return null
+        val marker = marksOf(listMap).firstOrNull { it.id == selQuest } ?: return null
+        return listMap to marker
+    }
     private var note: String? = null
     private var noteAt = 0L
 
@@ -1157,8 +1170,12 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (id == 0 || !model.maps.containsKey(id)) return
         menuOpen = false; crumbMenu = null; optQuest = 0; confirmId = 0
         if (!fromList) region = MapRoomKeys.Region.MAP
-        val p = placeOf(id)
-        if (p == null || p.width() <= 0f) { jumpTo(id); placeCursorStart(); syncB(); invalidate(); return }    // no world over both
+        var p = placeOf(id)
+        if (p == null || p.width() <= 0f) {
+            jumpTo(id)
+            if (!fromList) { placeCursorStart(); syncB(); invalidate(); return }
+            p = placeOf(id) ?: return
+        }
         hereTarget = id
         val marker = if (fromList) marksOf(id).firstOrNull { it.id == selQuest } else null
         val x = marker?.let { p.left + it.x * p.width() } ?: p.centerX()
@@ -1339,6 +1356,7 @@ class WorldMapRoomView(context: Context) : View(context) {
             withMarks[m] = marksOf(m).map { it.id }
         val names = model.maps.mapValues { it.value.name }
         val where = MapQuestBook.whereIs(id, e.optString("zone", ""), withMarks, names) { m -> isZoneView(m) }
+        listMap = where ?: 0
         if (where != null && (where != shown || marksOf(where).any { it.id == id })) goTo(where, fromList = true)
         invalidate()
     }
@@ -1410,8 +1428,7 @@ class WorldMapRoomView(context: Context) : View(context) {
 
     private fun trackFocus(id: Int) {
         val q = logEntry(id) ?: run { say("This quest is not in your quest log"); return }
-        val acts = MapRoomKeys.trackFocusActs(trackedQ(q), id == focusQid)
-        if (acts.isEmpty()) { say("Already tracked and focused"); return }
+        val acts = MapRoomKeys.trackFocusActs(trackedQ(q))
         if (sendQuestActs(id, acts)) {
             val now = System.currentTimeMillis()
             if (QuestPad.Act.WATCH in acts) trackPending[id] = Pending(true, now)
@@ -1704,7 +1721,7 @@ class WorldMapRoomView(context: Context) : View(context) {
      * the canvas becomes the continent's.
      */
     private fun clampPan() {
-        if (flying()) return
+        if (flying() || listTarget() != null) return
         val h = 0.5f / zoom
         // 2026-11-17: the continent headed for (the cursor's), not the box nearest the middle (that held a zoom toward Kalimdor on
         // Eastern Kingdoms' west sea)

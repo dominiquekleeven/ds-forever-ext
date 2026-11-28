@@ -77,7 +77,7 @@ class ThirdPartyAddonsTest {
         // the real registry's base add-on (Polestar) is never fetched ahead by these tests' start (its worker would call this server)
         ThirdPartyAddons.baseChoice = { false }
         choices["questie.replacement1122"] = true
-        choices["tomtom.navigation1125"] = true
+        choices["shortestpath.navigation1128"] = true
         ThirdPartyAddons.start(object : ThirdPartyAddons.Store {
             override fun get(k: String, d: Boolean) = choices[k] ?: d
             override fun put(k: String, v: Boolean) { choices[k] = v }
@@ -185,14 +185,15 @@ class ThirdPartyAddonsTest {
         assertFalse(File(tmp, "private/dl/Test-1.0.zip").exists())
     }
 
-    @Test fun firstPlayWaitsForTomTomsExistingDownloadWriter() {
-        zipBytes = zipOf("TomTom/TomTom.toc" to
-            "## Interface: 120100, 16001\n## Version: v4.4.1-release\ncore/waypoints.lua\n",
-            "TomTom/core/waypoints.lua" to "-- synthetic waypoint core")
+    @Test fun firstPlayWaitsForShortestPathsExistingDownloadWriter() {
+        val required = listOf("Core/API.lua", "Core/APIInput.lua", "Core/APIStops.lua", "Libs/ForeverCore/Core/Loader.lua", "Libs/ForeverCore/Core/APIKit.lua", "Libs/ForeverCore/Core/API.lua", "Libs/ForeverCore/Begin.lua", "Libs/ForeverCore/End.lua")
+        zipBytes = zipOf(*(listOf("ShortestPathForever/ShortestPathForever.toc" to
+            ("## Interface: 16001\n## Version: 1.45.3\n" + required.joinToString("\n") + "\n")) +
+            required.map { "ShortestPathForever/$it" to "-- test" }).toTypedArray())
         val sample = addon(zipBytes)
-        val a = sample.copy(id = "tomtom", core = sample.core.copy(folders = listOf("TomTom")))
+        val a = sample.copy(id = "shortestpath", core = sample.core.copy(folders = listOf("ShortestPathForever")))
         ThirdPartyAddons.ALL = listOf(a)
-        choices["tomtom.core"] = true
+        choices["shortestpath.core"] = true
         downloadDelayMs = 200
         val download = Thread { ThirdPartyAddons.fetchNow(a, "core") }.apply { start() }
         val until = System.currentTimeMillis() + 5_000

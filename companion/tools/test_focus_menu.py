@@ -19,10 +19,10 @@ class FocusMenuTest(unittest.TestCase):
             function(lua, code, sig)
         lua.execute("""
             OPS.track(42);assert(N.point and N.qid==42 and not WC.routeWp.active)
-            OPS.track(43);assert(N.qid==43 and arrow[2]==.43)
+            OPS.track(43);settle();assert(N.qid==43 and goal.x==43)
             OPS.unfocus(42);assert(N.qid==43)
-            OPS.unfocus(43);assert(not N.point and not arrow and not pin)
-            OPS.track(42);OPS.untrack();assert(not N.point and not arrow and not pin)
+            OPS.unfocus(43);assert(not N.point and not goal)
+            OPS.track(42);OPS.untrack();assert(not N.point and not goal)
         """)
 
     def test_native_menu_suspends_and_restores_existing_capture(self):

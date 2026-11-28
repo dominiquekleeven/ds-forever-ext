@@ -2692,7 +2692,7 @@ do
     end)
 end
 
--- DESTINATION_BEGIN: one authoritative Questie waypoint, exported on the existing position/heartbeat path.
+-- DESTINATION_BEGIN: Questie goal plus SPF's settled measured walk, on the existing position/heartbeat path.
 do
     local R = { checked = -math.huge, sent = -math.huge, signature = nil }
     WC.destination = R
@@ -2712,14 +2712,33 @@ do
         if not n or n.loading or n.paused or not n.enabled then return end
         local c, x, y = world(n.point)
         if not c then return end
-        return { type = "destination", v = "dst1", on = true, c = c, x = x, y = y }
+        local doc = { type = "destination", v = "dst2", on = true, c = c, x = x, y = y }
+        local a = n.api
+        if not (a and a.Guidance and a.JourneyState and a.CurrentStop(n.owner)) then return doc end
+        local guide, state = a.Guidance(), a.JourneyState()
+        if not (guide and state and guide.owner == n.owner and state.owner == n.owner)
+            or state.pending or state.settling or state.preview or state.failure then return doc end
+        local leg = state.legs and state.legs[guide.leg]
+        if not (leg and leg.mode == "walk" and leg.measured == true and not leg.walkError) then return doc end
+        local points, pc = {}, nil
+        local list, index = guide.waypoints, guide.index
+        if type(list) ~= "table" or not whole(index, 1, #list) then return doc end
+        -- A bounded contiguous window, never decimated and never connected to player/goal by invented segments.
+        local first = math.max(1, index - 1)
+        for i = first, math.min(#list, first + 255) do
+            local cont, wx, wy = world(list[i])
+            if not cont or (pc and pc ~= cont) then return doc end
+            pc = cont; points[#points + 1] = {wx, wy}
+        end
+        if #points > 1 then doc.pc, doc.p = pc, points end
+        return doc
     end
     function R.tick()
         local now = GetTime()
         if now >= R.checked and now - R.checked < 1 then return end
         R.checked = now
         local ok, doc = pcall(read)
-        if not ok or not doc then doc = { type = "destination", v = "dst1", on = false } end
+        if not ok or not doc then doc = { type = "destination", v = "dst2", on = false } end
         local encoded = WC.encode(doc)
         if encoded ~= R.signature or (doc.on and (now < R.sent or now - R.sent >= 5)) then
             R.signature, R.sent = encoded, now

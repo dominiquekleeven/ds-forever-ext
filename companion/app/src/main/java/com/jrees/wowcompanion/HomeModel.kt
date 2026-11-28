@@ -576,8 +576,8 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         all.firstOrNull { it.focused } ?: all.firstOrNull { it.id == focusId } ?: tracked.firstOrNull()
 
     /** the app has no word from the game: it must not send; [live] comes from GameInput */
-    fun tapDisc(questId: Int, live: Boolean, now: Long): FocusTap {
-        if (questId == focusId) return FocusTap.Already
+    fun tapDisc(questId: Int, live: Boolean, now: Long, explicit: Boolean = false): FocusTap {
+        if (questId == focusId && !explicit) return FocusTap.Already
         val q = tracked.firstOrNull { it.id == questId } ?: return FocusTap.Refused("Not in your tracker any more")
         if (!live) return FocusTap.Refused("Waiting for the game")
         if (currentAt < 0 || now - currentAt >= freshMs) return FocusTap.Refused("Waiting for the game's quest list")

@@ -32,6 +32,29 @@ class QuestieMapMarkersTest {
     private fun call(o: Any, name: String, id: Int): Any? = o.javaClass.getDeclaredMethod(name, Int::class.javaPrimitiveType).let {
         it.isAccessible = true; it.invoke(o, id)
     }
+    private fun call0(o: Any, name: String): Any? = o.javaClass.getDeclaredMethod(name).let { it.isAccessible = true; it.invoke(o) }
+    private fun project(v: WorldMapRoomView, name: String, point: Float): Float =
+        v.javaClass.getDeclaredMethod(name, Float::class.javaPrimitiveType).let { it.isAccessible = true; it.invoke(v, point) as Float }
+
+    private fun settle(v: WorldMapRoomView) {
+        repeat(180) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(16))
+            for (step in listOf("layout", "stepFly", "relayer", "pickHere", "aimShift")) call0(v, step)
+            // Drawer/shift use wall time; finish those separately from the camera's shadow uptime.
+            set(v, "drawerAt", 0L); set(v, "shiftAt", 0L)
+        }
+        assertTrue("the actual camera animation completed", (field(v, "flyZ") as Float).isNaN())
+    }
+
+    private fun assertVisibleCenter(v: WorldMapRoomView, map: Int, x: Float, y: Float) {
+        val p = v.model.placeOn(map, field(v, "canvas") as Int)!!
+        val screenX = project(v, "sxc", p[0] + x * (p[2] - p[0]))
+        val screenY = project(v, "syc", p[1] + y * (p[3] - p[1]))
+        val visible = field(v, "canvasR") as RectF
+        val right = minOf(visible.right, call0(v, "drawerLeft") as Float)
+        assertEquals("marker centered left of the quest drawer", (visible.left + right) / 2f, screenX, 2f)
+        assertEquals("marker remains vertically centered after clamping", visible.centerY(), screenY, 2f)
+    }
     @Suppress("UNCHECKED_CAST")
     private fun marks(v: WorldMapRoomView, id: Int = 1429) = call(v, "marksOf", id) as List<Any>
     @Suppress("UNCHECKED_CAST")
@@ -86,6 +109,54 @@ class QuestieMapMarkersTest {
         set(v, "selQuest", 992); call(v, "followQuest", 992)
         assertEquals(1436, field(v, "hereTarget"))
         assertCameraAt(v, 1436, 0.5f, 0.5f)
+    }
+
+    @Test fun aOnTheListAlwaysSendsExplicitFocusIncludingAnAlreadyFocusedQuest() {
+        assertEquals(listOf(QuestPad.Act.FOCUS), MapRoomKeys.trackFocusActs(true))
+        assertEquals(listOf(QuestPad.Act.WATCH, QuestPad.Act.FOCUS), MapRoomKeys.trackFocusActs(false))
+        val ctx = MapRoomKeys.Ctx(MapRoomKeys.Region.LIST, true, null, null, 33, true, true, hoverFocused = true)
+        assertEquals(MapRoomKeys.Do.TrackFocus(33), MapRoomKeys.press("PAD1", ctx))
+        val pad = JSONObject("""{"rows":{"qpick":0,"qact":1}}""")
+        assertEquals(listOf("qpick" to 3, "qact" to 2), QuestPad.cells(pad, MapRoomKeys.trackFocusActs(true).single(), 3))
+    }
+
+    @Test fun finalQuestMarkerIsCenteredAfterAnimationCanvasSwitchClampAndDrawer() {
+        for (width in listOf(720, 960, 1240)) for (map in listOf(1429, 1436, 1440, 1411)) for (x in listOf(0.01f, 0.5f, 0.99f)) {
+            val q = JSONObject("""{"list":[{"id":991,"zone":"m$map","qdb":{"obj":[{"m":$map,"x":$x,"y":0.02}]}}]}""")
+            val v = focusRoom(q)
+            v.model.addIndex(JSONObject("""{"uiMapID":947,"name":"Azeroth","mapType":1,"parent":0,"w":1500,"h":1000}"""))
+            v.model.maps[1415] = WorldMapModel.MapInfo(1415, "Eastern Kingdoms", 2, 947, 1500, 1000, emptyList(),
+                world = WorldMapModel.World(0, 10000.0, -10000.0, 10000.0, -10000.0))
+            v.model.maps[1440] = WorldMapModel.MapInfo(1440, "m1440", 3, 1415, 1500, 1000, emptyList(),
+                world = WorldMapModel.World(0, 10000.0, 9000.0, 10000.0, 9000.0))
+            v.model.maps[1414] = WorldMapModel.MapInfo(1414, "Kalimdor", 2, 0, 1500, 1000, emptyList(),
+                world = WorldMapModel.World(1, 10000.0, -10000.0, 10000.0, -10000.0))
+            v.model.maps[1411] = WorldMapModel.MapInfo(1411, "m1411", 3, 1414, 1500, 1000, emptyList(),
+                world = WorldMapModel.World(1, 1000.0, -1300.0, 2000.0, -1500.0))
+            v.model.setAssign(JSONObject("""{"947":[[0,0.5,0.25,1,0.75,-10000,-10000,10000,10000]]}"""))
+            v.layout(0, 0, width, 1080)
+            call(v, "jumpTo", 947)
+            set(v, "region", MapRoomKeys.Region.LIST)
+            set(v, "selQuest", 991)
+            set(v, "push", -380f); set(v, "shiftFrom", -380f); set(v, "shiftTo", -380f)
+            call(v, "followQuest", 991)
+            settle(v)
+            assertEquals("the list keeps its selected quest across the world/continent transition", 991, field(v, "selQuest"))
+            assertEquals(MapRoomKeys.Region.LIST, field(v, "region"))
+            assertVisibleCenter(v, map, x, 0.02f)
+        }
+    }
+
+    @Test fun finalCenterUsesNativePrecedenceAndQuestieTurnIns() {
+        for (ready in listOf(false, true)) {
+            val q = JSONObject("""{"list":[{"id":992,"ready":$ready,"zone":"Elwynn Forest","qdb":{"obj":[{"m":1429,"x":0.8,"y":0.3}],"turnin":[{"m":1429,"x":0.1,"y":0.9}]}}]}""")
+            val live = if (ready) map() else map().put("quests", JSONArray("""[{"questID":992,"x":0.1,"y":0.9}]"""))
+            val v = focusRoom(q, live)
+            v.layout(0, 0, 960, 1080)
+            set(v, "region", MapRoomKeys.Region.LIST); set(v, "selQuest", 992)
+            call(v, "followQuest", 992); settle(v)
+            assertVisibleCenter(v, 1429, 0.1f, 0.9f)
+        }
     }
 
     @Test fun actualDecodersAndBothMapCallersReceiveTheThreeKinds() {

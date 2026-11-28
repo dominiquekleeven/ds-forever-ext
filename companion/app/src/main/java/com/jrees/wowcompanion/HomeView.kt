@@ -1528,17 +1528,17 @@ class HomeView(
     }
 
     // ps3 (the user, 2026-11-11): a quest picked on Home is the player's choice: the Polestar row lets go until the next login
-    private fun focus(id: Int) { mapView.psRelease(); focusQuest(id) { questPane.note(it) } }
+    private fun focus(id: Int) { mapView.psRelease(); focusQuest(id, explicit = true) { questPane.note(it) } }
 
     /**
      * ONE FOCUS PATH for every room (Home's quest list; the Map room's numbered bubbles and its left list, LATER item 10): make quest
      * [id] the game's focused (super-tracked) quest through quests' QuestPad pair, with Home's checks (live, fresh quest list, not in
      * combat, not while waiting, a pad row, a tap column) and Home's WCHOME logging. [note] shows a refusal where the tap was made.
-     * Focusing the quest that is already focused does nothing (the user's 09-29 ruling). True = the taps went out, or the game already
+     * Automated focus keeps an existing focus; an explicit choice also resumes its SPF route. True = the taps went out, or the game already
      * had it (ps3: the Polestar sync counts only a send that went out, PolestarFocusSync.sent).
      */
-    fun focusQuest(id: Int, note: (String) -> Unit): Boolean {
-        val ok = when (val t = quests.tapDisc(id, GameInput.live(), System.currentTimeMillis())) {
+    fun focusQuest(id: Int, explicit: Boolean = false, note: (String) -> Unit): Boolean {
+        val ok = when (val t = quests.tapDisc(id, GameInput.live(), System.currentTimeMillis(), explicit)) {
             is FocusTap.Send -> {
                 focusNote = note
                 sendFocus(id, t.slot, "send", note)

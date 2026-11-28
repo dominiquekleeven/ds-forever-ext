@@ -318,13 +318,13 @@ object MapRoomKeys {
     }
 
     /**
-     * A on a quest: track AND focus it (the user); what that takes from the game: WATCH while it is not tracked, FOCUS while it is
-     * not the focused one; nothing = it is both already
+     * A is an explicit navigation choice even when the game already reports this quest focused.
+     * WATCH is still only needed for an untracked quest; FOCUS also resumes its SPF route.
      */
-    fun trackFocusActs(tracked: Boolean, focused: Boolean): List<QuestPad.Act> {
+    fun trackFocusActs(tracked: Boolean): List<QuestPad.Act> {
         val out = ArrayList<QuestPad.Act>()
         if (!tracked) out.add(QuestPad.Act.WATCH)
-        if (!focused) out.add(QuestPad.Act.FOCUS)
+        out.add(QuestPad.Act.FOCUS)
         return out
     }
 

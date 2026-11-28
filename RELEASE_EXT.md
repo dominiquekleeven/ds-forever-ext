@@ -3,8 +3,8 @@
 Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an official upstream release.
 
 - Updated to upstream **1.0.38** (`7552e1f3`), with its Home editor, controller situations, sticky character settings, loading/input fixes, HTTPS downloads, and memory improvements. Fork-specific integration notes: [UPSTREAM_1_0_38_EXT.md](UPSTREAM_1_0_38_EXT.md).
-- This is **1.0.38-ext.11**, version code **1531**, signed with the existing Ext key. Install over an earlier Ext build; do not uninstall or clear data. Questie, simple waypoint navigation, GPU driver selections, and independent FPS measurements remain part of this fork. Polestar is not restored.
-- The existing one-time Ext migration uses a **30 FPS game cap with Lossless frame generation enabled at 2×**, targeting 60 output FPS. Ext.10 does not repeat that migration or reset later manual choices. The prior settings are retained privately for recovery. Settings apply to the next game launch, not by forcibly restarting a running game.
+- This is **1.0.38-ext.12**, version code **1532**, signed with the existing Ext key. Install over an earlier Ext build; do not uninstall or clear data. Questie, SPF route navigation, GPU driver selections, and independent FPS measurements remain part of this fork. Polestar is not restored.
+- The existing one-time Ext migration uses a **30 FPS game cap with Lossless frame generation enabled at 2×**, targeting 60 output FPS. Ext.12 does not repeat that migration or reset later manual choices. The prior settings are retained privately for recovery. Settings apply to the next game launch, not by forcibly restarting a running game.
 - Supply your own licensed **Lossless.dll** if it is not already imported. The DLL is never bundled or downloaded. Without it, frame generation stays inactive and the game keeps the 30 FPS cap. A 60 FPS target is not a promise of measured output; the HUD continues to report actual measurements.
 - Upstream now applies extra low-memory graphics reductions on 12 GB models as well as 8 GB models, and Light 8 automatically on 8 GB devices. This can reduce spell/particle detail. It also enables a video-memory cap and native BC textures on detected Adreno devices. Physical-device results remain unverified for this merged release.
 - Choose the bundled GPU driver, Android's system driver, or an imported compatible ARM64 Adrenotools driver ZIP. Turnip is not required in its name: Qualcomm Adreno and other compatible packages are accepted too.
@@ -26,6 +26,19 @@ Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an 
 ### Ext.11 large-map quest selection
 
 - The large bottom map's quest list now locates quests through the same native-first/Questie-fallback markers that it draws. Selecting a known marker centers the camera on that point, including another quest in the same zone, instead of the zone midpoint. Unknown locations retain the existing zone-name fallback. Questie/TomTom data and the Home minimap are unchanged; device acceptance is still needed.
+
+### Ext.12 large-map follow-up
+
+- A in the right quest list sends an explicit focus action even if the quest is already focused. This resumes its navigation instead of treating native quest focus as proof that the navigation arrow is following it. Repeated focus does not toggle the quest off or delete manual waypoints.
+- Quest-list camera movement centers the selected numbered marker in the visible map area left of the drawer. The final clamp no longer moves that target away at the edge of the canvas. World/continent transitions keep the quest list selected, and a map without a shared canvas still receives marker centering after switching. Native point precedence, Questie turn-ins and unknown-location fallback remain unchanged. Thor acceptance is still needed.
+
+### Ext.12 Questie + SPF integration
+
+- Official Shortest Path Forever 1.45.3 replaces the managed TomTom-only quest backend. Questie 12.12.0 remains pinned. The installer validates SPF's official archive and load files, exposes its add-on card, and no longer retires SPF. Previously managed TomTom moves through the protected backup path; SavedVariables and unrecorded manual add-ons stay intact.
+- The chosen quest follows verified unfinished objectives, NPC/action/talk steps and special objectives, then its turn-in NPC. A live unfinished 1/1 action is not mistaken for completion. Owner-scoped held stops remain at objectives/turn-ins until the quest state changes. Identical goals do not restart the planner, and same-coordinate phase changes use SPF's in-place resubmission.
+- Focus changes from the app and native/Questie setters update the route. Explicit Home/minimap refocus can resume the current quest without turning automated focus into a repeated push. Unwatching the focused quest, focus clear and confirmed abandon remove its guidance; acting on another quest does not clear the current route. Existing abandon safeguards remain intact.
+- Manual destinations/pause yield control until an explicit quest refocus. Loading, combat, missing locations, quest removal and opt-outs have dedicated regressions. Missing Questie data clears stale guidance rather than inventing a route. SPF owns route calculation and its native arrow/marker. Both bottom maps draw its settled measured walking line, with original bends and no invented connector; pending, failed, preview or transport legs do not masquerade as a walking path. Cross-continent segments and stale clears are validated. See [navigation contracts and validation limits](NAVIGATION_EXT.md).
+- Installer set 433 updates the bundled bridge. Fully close WoW and relaunch through Ext with internet access for SPF setup. Do not uninstall or clear data. Physical Thor quest-session acceptance and performance remain unverified; a working route depends on Questie locations and SPF's available walking/transport data.
 
 ### Retained Ext.10 Play startup path
 
@@ -65,7 +78,7 @@ Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an 
 - Unchanged frame-generation pushes are skipped. Shader identity checks content as well as its path, so a replaced DLL/cache still reloads. The native prebuilt lock issue is not repaired by this Java mitigation. Your 30 FPS + 2× defaults, independent FPS measurements, Questie/TomTom, horizontal HUD, and driver choices remain unchanged.
 - Fully close WoW and relaunch through Ext to load the bundled fixes; do not uninstall or clear data.
 
-### Retained Ext.5 horizontal HUD and waypoint navigation
+### Historical Ext.5 horizontal HUD and waypoint navigation (navigation superseded by Ext.12)
 
 - Performance HUD is now a shallow horizontal strip. It retains the existing metrics, graphs, size, colors, and draggable position. It wraps when the available width is insufficient; tapping no longer switches back to vertical.
 - **TomTom v4.4.1-release replaces Shortest Path Forever.** It downloads unmodified from the official WoWInterface source during setup. Questie and its shared QuestieDB remain unchanged. See [navigation details and pinned source](NAVIGATION_EXT.md).
@@ -82,7 +95,7 @@ Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an 
 
 ### Retained Ext.3 fixes
 
-- The old focus-to-planner bridge is superseded by Ext.5's destination-only navigation above.
+- The old focus-to-planner bridge is superseded by Ext.12's phase-aware Questie/SPF navigation above.
 - The native WoW Game Menu yields the bottom screen's shared controller capture, direct input, sticks, and secure router bindings, in and out of combat. Closing it restores the existing room and modal stack. Held inputs must return to rest before bottom-screen input resumes. Physical-device verification is still required.
 - Lua settings recovery copies are prepared and flushed only on clean exit, logout, or `/reload`, before the logout notice. There is no periodic, login, or settings-change serialization. Reset uses the following normal reload save. Native SavedVariables remain in use; a force-kill or crash can lose unsaved changes. Android preference saves are unchanged.
 - CI runs the test suite and signed-candidate build in parallel. Publication requires both to pass; signing and release verification remain unchanged.

@@ -65,6 +65,7 @@ jobs:
           QUESTIE_BUNDLE_ZIP: ${{ runner.temp }}/questie-bundle.zip
           QUESTIEDB_FOREVER_ZIP: ${{ runner.temp }}/questiedb-forever.zip
           TOMTOM_ZIP: ${{ runner.temp }}/TomTom-v4.4.1-release.zip
+          SPF_ZIP: ${{ runner.temp }}/ShortestPathForever-v1.45.3-forever.zip
         run: |
           curl --fail --location --retry 3 --output "$QUESTIE_BUNDLE_ZIP" \
             'https://github.com/Questie/Questie/releases/download/bundle%2Fv12.12.0%2Bv1.1.4/Questie-v12.12.0%2Bv1.1.4.zip'
@@ -75,6 +76,9 @@ jobs:
           curl --fail --location --retry 3 --output "$TOMTOM_ZIP" \
             'https://cdn.wowinterface.com/downloads/file7032/TomTom-v4.4.1-release.zip?179406251815'
           echo "68a93f8dfa4ecd3cafe28b0999b47ee62e65f0096b5e5982e6725ba83c10bffc  $TOMTOM_ZIP" | sha256sum --check
+          curl --fail --location --retry 3 --output "$SPF_ZIP" \
+            'https://github.com/cjber/shortest-path-forever/releases/download/v1.45.3/ShortestPathForever-v1.45.3-forever.zip'
+          echo "09a54bb8ed17d4cff74211321202b4c66de180a7e9e53f5713a7ec52ff993ef9  $SPF_ZIP" | sha256sum --check
           bash gradlew --no-daemon --no-configuration-cache --max-workers=2 \
             -Dorg.gradle.parallel=false '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8' \
             -Pkotlin.compiler.execution.strategy=in-process \
@@ -85,6 +89,7 @@ jobs:
             --tests '*QuestieStartupTest' --tests '*DependencyQuestieTest' --tests '*AddonBackupsTest' \
             --tests '*NavigationStartupTest' --tests '*SpfRouteTest' \
             --tests '*NativeMenuOwnershipTest' --tests '*LogoutSavedVariablesTest' \
+            --tests '*HomeFocusCheckTest' --tests '*MapListTest' \
             --tests '*HomeLayoutRulesTest' --tests '*HomeLayoutStoreTest' --tests '*HomeEditModelTest' \
             --tests '*RealmKeyTest' --tests '*LoadGateTest' --tests '*GameVideoMemoryTest' \
             --tests '*Light8Test' --tests '*Light8UnchangedTest' --tests '*FirstRunFolderTest' \
@@ -98,6 +103,7 @@ jobs:
         env:
           QUESTIE_BUNDLE_ZIP: ${{ runner.temp }}/questie-bundle.zip
           TOMTOM_ZIP: ${{ runner.temp }}/TomTom-v4.4.1-release.zip
+          SPF_ZIP: ${{ runner.temp }}/ShortestPathForever-v1.45.3-forever.zip
         run: |
           python3 -m venv "$RUNNER_TEMP/lua-tests"
           "$RUNNER_TEMP/lua-tests/bin/pip" install 'lupa==2.6'
@@ -105,6 +111,7 @@ jobs:
           "$RUNNER_TEMP/lua-tests/bin/python" -B companion/tests/test_game_fps.py
           test -s "$QUESTIE_BUNDLE_ZIP"
           test -s "$TOMTOM_ZIP"
+          test -s "$SPF_ZIP"
           "$RUNNER_TEMP/lua-tests/bin/python" -B companion/tools/test_navigation.py -v
           "$RUNNER_TEMP/lua-tests/bin/python" -B companion/tools/test_bottom_route.py -v
           "$RUNNER_TEMP/lua-tests/bin/python" -B companion/tools/test_focus_menu.py -v
