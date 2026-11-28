@@ -128,11 +128,16 @@ class BottomRouteShotsTest {
         room.update(map())
         val home = MapView(app).apply { compact = true; update(map(), 0) }
         for ((view, route) in listOf(room to room.spfRoute, home to home.spfRoute)) {
-            route.onDoc(doc(), SystemClock.elapsedRealtime()); val goalOnly = render(view)
-            route.onDoc(measured(), SystemClock.elapsedRealtime()); val actualWalk = render(view)
-            assertTrue("measured walking line, not only the destination diamond", count(actualWalk, gold) > count(goalOnly, gold) + 100)
+            // Match CompanionHost's document route: a same-goal geometry update invalidates the surface too.
+            route.onDoc(doc(), SystemClock.elapsedRealtime()); view.invalidate(); val goalOnly = render(view)
+            route.onDoc(measured(), SystemClock.elapsedRealtime()); view.invalidate(); val actualWalk = render(view)
+            val name = view.javaClass.simpleName
+            assertEquals("$name received every measured bend", 4, route.current(SystemClock.elapsedRealtime(), 0)!!.path.size)
+            shot(goalOnly, "05_${name}_goal_only"); shot(actualWalk, "06_${name}_measured_walk")
+            assertTrue("$name measured walking line, not only the destination diamond: goal=${count(goalOnly, gold)}, walk=${count(actualWalk, gold)}",
+                count(actualWalk, gold) > count(goalOnly, gold) + 100)
             assertEquals("no independent second arrow", count(goalOnly, blue), count(actualWalk, blue))
-            route.clear(); val cleared = render(view)
+            route.clear(); view.invalidate(); val cleared = render(view)
             assertTrue(count(cleared, gold) < count(actualWalk, gold))
         }
         room.backdropDone(lowMemory = true)
