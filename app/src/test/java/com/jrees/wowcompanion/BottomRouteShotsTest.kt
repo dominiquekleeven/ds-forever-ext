@@ -32,7 +32,7 @@ class BottomRouteShotsTest {
     private fun doc() = JSONObject().put("type", "destination").put("v", "dst1").put("on", true)
         .put("c", 0).put("x", 500).put("y", 900)
     private fun measured() = doc().put("v", "dst2").put("pc", 0)
-        .put("p", JSONArray("[[500,1400],[600,1400],[600,900],[500,900]]"))
+        .put("p", JSONArray("[[500,1000],[600,1000],[600,900],[500,900]]"))
     private fun map() = JSONObject().put("ok", true).put("mapID", 42).put("zone", "Synthetic route map")
         .put("x", 0.5).put("y", 0.5).put("wx", 500).put("wy", 1000).put("cont", 0).put("facing", 0)
         .put("rect", JSONObject().put("c", 0).put("t", 1000).put("b", 0).put("l", 2000).put("r", 0))
@@ -151,5 +151,20 @@ class BottomRouteShotsTest {
         assertEquals(gold, b.getPixel(100, 200)); assertEquals(gold, b.getPixel(200, 300))
         assertEquals("never cut across the bend", Color.TRANSPARENT, b.getPixel(200, 200))
         assertEquals("never connect the measured tail to the goal", Color.TRANSPARENT, b.getPixel(350, 350))
+    }
+
+    @Test fun compactMinimapClipsAnOffscreenWalkInsteadOfInventingAnEdgeLine() {
+        Settings.init(app)
+        val previous = Settings.minimapYd
+        try {
+            Settings.minimapYd = 80
+            val home = MapView(app).apply { compact = true; update(map(), 0) }
+            home.spfRoute.onDoc(doc(), SystemClock.elapsedRealtime()); home.invalidate()
+            val goalOnly = render(home)
+            // This walk goes around, not through, the compact viewport (player: world 500,1000).
+            val outside = measured().put("p", JSONArray("[[500,1400],[600,1400],[600,900],[500,900]]"))
+            home.spfRoute.onDoc(outside, SystemClock.elapsedRealtime()); home.invalidate()
+            assertEquals("clip real offscreen geometry; only the goal diamond belongs at the rim", count(goalOnly, gold), count(render(home), gold))
+        } finally { Settings.minimapYd = previous }
     }
 }
