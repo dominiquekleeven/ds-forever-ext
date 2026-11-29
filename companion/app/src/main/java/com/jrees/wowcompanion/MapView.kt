@@ -1177,8 +1177,6 @@ class MapView(context: Context) : View(context) {
             minX = min(minX, qx); maxX = max(maxX, qx)
             minY = min(minY, qy); maxY = max(maxY, qy)
         }
-        // THE SELECTED QUEST (the user's 2026-09-30 rule, see revealSelected): the frame is the player and that quest, however
-        // far (up to the whole zone), instead of the nearest objective
         // THE CORPSE (a ghost): the player and the corpse, up to the whole zone, as for a selected quest; a corpse on another
         // map leaves the framing alone (the rim arrow points the way)
         if (corpseOnMap()) {
@@ -1192,9 +1190,14 @@ class MapView(context: Context) : View(context) {
         }
         val sp = selectedPoint()
         if (sp != null) {
-            minX = min(cx, sp.x.toFloat()); maxX = max(cx, sp.x.toFloat())
-            minY = min(cy, sp.y.toFloat()); maxY = max(cy, sp.y.toFloat())
-            return solveFrame(cx, cy, minX, maxX, minY, maxY, yw, yh, capYd = Float.MAX_VALUE)
+            // Centre the selected destination clear of the tracker. Include the player where the zone zoom permits,
+            // but never let the player-retention clamp or a narrow field displace the selected marker.
+            val visible = if (lastFieldW > 0f && showTracker && items.isNotEmpty())
+                ((lastFieldW - trackerW(lastFieldW) - BTN_GAP) / lastFieldW).coerceIn(0.4f, 1f) else 1f
+            val ratio = if (lastFieldW > 0f && lastFieldH > 0f) yw / yh * lastFieldH / lastFieldW else 1f
+            val half = max((abs(sp.x.toFloat() - cx) + ARRIVE_PAD_YD / yw) / visible,
+                (abs(sp.y.toFloat() - cy) + ARRIVE_PAD_YD / yh) / ratio).coerceIn(0.5f / ZOOM_MAX, 0.5f)
+            return floatArrayOf(sp.x.toFloat(), sp.y.toFloat(), 0.5f / half, 0f, 0f)
         }
         if (!any) return frameRadius(CRUISE_YD)
 
@@ -1545,7 +1548,7 @@ class MapView(context: Context) : View(context) {
             cxT = if (followPlayer) px.toFloat() else panX
             cyT = if (followPlayer) py.toFloat() else panY
         }
-        val zoneView = zT <= 1.001f
+        val zoneView = zT <= 1.001f && !(fr != null && framesSelected(m))
         if (zoneView) { cxT = 0.5f; cyT = 0.5f }
         val hx = 0.5f / zT
         val hy = hx * rc.width.toFloat() / rc.height.toFloat() * (fh / fw)
@@ -4058,6 +4061,7 @@ class MapView(context: Context) : View(context) {
     private fun askFocus(qid: Int) {
         if (qid == 0) return
         psRelease()                                                // ps1: another quest picked: the normal focus again
+        if (selQuest() == qid) revealSelected()          // camera selection still applies when native focus is unchanged
         val cb = onFocusQuest ?: return
         if (qid == focusQid) return                      // already the focused quest: nothing to send
         askedQid = qid; askedAt = android.os.SystemClock.elapsedRealtime()
@@ -6128,6 +6132,9 @@ class MapView(context: Context) : View(context) {
         return null
     }
 
+    private fun framesSelected(m: JSONObject): Boolean =
+        !m.optBoolean("indoors", false) && !corpseOnMap() && selectedPoint() != null
+
     /**
      * THE SELECTED QUEST COMES INTO VIEW (the user, 2026-09-30: "whatever quest is currently selected, the dynamic map should
      * shift the map around to try to include that quest in the map view. If for some reason the quest is on the left half of
@@ -6139,8 +6146,8 @@ class MapView(context: Context) : View(context) {
         if (selectedPoint() == null) return
         // Selecting a quest HANDS THE MAP BACK TO THE DYNAMIC FRAMING, also after a manual pan or zoom (the user, 2026-09-30:
         // "After manually moving the map and then selecting a quest its snapping the screen to the quest, I want it to
-        // instead return to the dynamic map movement"): the state a double-tap restores. computeFrame then frames the player
-        // and the selected quest, clear of the list, gliding from what is on screen (camAncX = NaN re-seeds the camera).
+        // instead return to the dynamic map movement"): the state a double-tap restores. computeFrame centres the selected
+        // quest clear of the list, gliding from what is on screen (camAncX = NaN re-seeds the camera).
         followPlayer = true
         recentreFrom = null
         focusRestoreZoom = Float.NaN
@@ -7316,7 +7323,8 @@ class MapView(context: Context) : View(context) {
         // zone), and the pan's room; a floor that rose (the art went) brings the zoom back to it
         if (!compact) { worldFrame(m.optInt("mapID", 0), fw, fh); if (zoom < zoomFloor) { zoom = zoomFloor; autoZoomCur = zoom } } else zoomFloor = 1f
         // the whole zone centred: at the zone's zoom, never on the controls page (its pan is the cursor's) nor zoomed out past it
-        val zoneView = !compact && !controls && zoom <= 1.001f && zoom >= 0.999f && !(frame != null && frame[2] > 1.001f)
+        val zoneView = !compact && !controls && zoom <= 1.001f && zoom >= 0.999f &&
+            !(frame != null && (frame[2] > 1.001f || framesSelected(m)))
         val cxMap = if (compact) (if (px.isNaN()) 0.5f else px.toFloat())
                     else if (zoneView) 0.5f else if (frame != null) autoCx
                     else if (followPlayer && !px.isNaN()) px.toFloat() else panX

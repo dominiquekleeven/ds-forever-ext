@@ -77,7 +77,6 @@ class ThirdPartyAddonsTest {
         // the real registry's base add-on (Polestar) is never fetched ahead by these tests' start (its worker would call this server)
         ThirdPartyAddons.baseChoice = { false }
         choices["questie.replacement1122"] = true
-        choices["shortestpath.navigation1128"] = true
         ThirdPartyAddons.start(object : ThirdPartyAddons.Store {
             override fun get(k: String, d: Boolean) = choices[k] ?: d
             override fun put(k: String, v: Boolean) { choices[k] = v }
@@ -183,26 +182,6 @@ class ThirdPartyAddonsTest {
         ThirdPartyAddons.fetchNow(a, "core")
         assertEquals(ThirdPartyAddons.Kind.FAILED, ThirdPartyAddons.status(a, "core").kind)
         assertFalse(File(tmp, "private/dl/Test-1.0.zip").exists())
-    }
-
-    @Test fun firstPlayWaitsForShortestPathsExistingDownloadWriter() {
-        val required = listOf("Core/API.lua", "Core/APIInput.lua", "Core/APIStops.lua", "Libs/ForeverCore/Core/Loader.lua", "Libs/ForeverCore/Core/APIKit.lua", "Libs/ForeverCore/Core/API.lua", "Libs/ForeverCore/Begin.lua", "Libs/ForeverCore/End.lua")
-        zipBytes = zipOf(*(listOf("ShortestPathForever/ShortestPathForever.toc" to
-            ("## Interface: 16001\n## Version: 1.45.3\n" + required.joinToString("\n") + "\n")) +
-            required.map { "ShortestPathForever/$it" to "-- test" }).toTypedArray())
-        val sample = addon(zipBytes)
-        val a = sample.copy(id = "shortestpath", core = sample.core.copy(folders = listOf("ShortestPathForever")))
-        ThirdPartyAddons.ALL = listOf(a)
-        choices["shortestpath.core"] = true
-        downloadDelayMs = 200
-        val download = Thread { ThirdPartyAddons.fetchNow(a, "core") }.apply { start() }
-        val until = System.currentTimeMillis() + 5_000
-        while (!ThirdPartyAddons.fetchingNow(a, "core") && System.currentTimeMillis() < until) Thread.sleep(5)
-        assertTrue(ThirdPartyAddons.fetchingNow(a, "core"))
-        ThirdPartyAddons.applyAtStart(game)
-        download.join(5_000)
-        assertTrue("first Play must wait for the navigation install", ThirdPartyAddons.coreInstalled(a))
-        assertEquals(zipBytes.size.toLong(), served)
     }
 
     @Test fun aStoppedDownloadResumes() {

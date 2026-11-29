@@ -49,8 +49,6 @@ local function TN(fn) local v = T(fn); if type(v) == "number" then return v end 
 local function TB(fn) local v = T(fn); if type(v) == "boolean" then return v end end
 
 local function superTracked()
-    local N = WC.focusNav
-    if N and N.point and N.qid then return N.qid end
     -- the route's pin (Map.lua b-route-waypoint) stands for this quest: still the focus while the game super-tracks the pin
     local R = WC.routeWp
     if R and R.active and R.qid and R.qid > 0 then return R.qid end
@@ -1777,11 +1775,6 @@ if type(WC.snapshot) == "function" then
         if reason == "heartbeat" then pcall(pinsStart) end
         if RIDE[reason] then emitQuests(true) end
         if reason == "heartbeat" then pcall(pinsBeat); pcall(areasBeat) end   -- q22 / q33: the current map's documents again
-        -- Questie can finish loading after PLAYER_LOGIN. Retry only a missing focused goal on the existing 15-second heartbeat.
-        local nav = WC.focusNav
-        if reason == "heartbeat" and nav and nav.qid and not nav.point and not nav.paused and nav.enabled and not nav.loading then
-            pcall(nav.refresh)
-        end
     end)
 end
 
@@ -1834,300 +1827,19 @@ end
 
 local OPS = {}
 
--- FOCUSED_WAYPOINT_BEGIN: Questie owns quest phases; SPF alone owns the path, arrow and native marker.
-local N = { owner = "DS Forever focus", enabled = true }
-WC.focusNav = N
-do
-local function navDB()
-    if type(WowCompanionDB) ~= "table" then WowCompanionDB = {} end
-    return WowCompanionDB
-end
-local function samePin(p)
-    local ok, v = pcall(function() return C_Map.GetUserWaypoint() end)
-    return ok and p and v and v.uiMapID == p.map and v.position
-        and math.abs(v.position.x - p.x) < 0.000001 and math.abs(v.position.y - p.y) < 0.000001
-end
-local function planner()
-    local a = type(ShortestPathForever) == "table" and ShortestPathForever.API
-    if type(a) == "table" and type(a.NavigateRoute) == "function" and type(a.CurrentStop) == "function"
-        and type(a.Cancel) == "function" and type(a.Subscribe) == "function" and type(a.Active) == "function"
-        and type(a.Guidance) == "function" then return a end
-end
-local function owned(a)
-    local ok, index = pcall(a.CurrentStop, N.owner)
-    return ok and type(index) == "number" and index > 0
-end
-local function pinKey()
-    local p = C_Map.GetUserWaypoint()
-    if not (p and p.position) then return "" end
-    return table.concat({p.uiMapID, p.position.x, p.position.y}, ":")
-end
-function N.clear(restore)
-    N.changing = true
-    N.point, N.key, N.nativePin, N.nativePending = nil, nil, nil, nil
-    local a = N.api or planner()
-    if a and owned(a) then pcall(a.Cancel, N.owner) end
-    N.changing = false
-    if WC.destination then WC.destination.checked = -math.huge; WC.destination.tick() end
-end
-local function module(name)
-    if not (QuestieLoader and type(QuestieLoader.ImportModule) == "function") then return end
-    local ok, value = pcall(QuestieLoader.ImportModule, QuestieLoader, name)
-    if ok then return value end
-end
-local function unfinished(objective)
-    -- Native action/talk rows can be 1/1 while unfinished; Questie's live completion flag wins.
-    if objective.Completed ~= nil then return objective.Completed ~= true end
-    return not objective.Needed or objective.Collected ~= objective.Needed
-end
-local function phase(quest)
-    local complete = quest:IsComplete()
-    if complete == -1 then return end
-    if complete == 1 or (complete ~= -1 and quest.isComplete) then return "turnin" end
-    local pending = {}
-    for kind, list in pairs({ objective = quest.Objectives, special = quest.SpecialObjectives }) do
-        for index, objective in pairs(list or {}) do
-            if unfinished(objective) then
-                pending[#pending + 1] = table.concat({kind, tostring(objective.NativeIndex or objective.Index or index),
-                    tostring(objective.Id), tostring(objective.Type), tostring(objective.Needed)}, ":")
-            end
-        end
-    end
-    table.sort(pending)
-    return "objectives:" .. table.concat(pending, ",")
-end
-local function destination(id)
-    local eligibility, distance, zones = module("TrackerMapEligibility"), module("DistanceUtils"), module("ZoneDB")
-    if not (eligibility and distance and zones) then return end
-    -- Refresh Questie's live objectives before choosing an unfinished objective, talk target or finisher.
-    local quest, caps = eligibility.RefreshAndGetCapabilities(id)
-    if not (quest and caps and caps.canNavigateQuest) then return end
-    local stage = phase(quest)
-    if not stage then return end
-    local target = quest
-    if stage ~= "turnin" then
-        target = { IsComplete = function() return 0 end, Objectives = {}, SpecialObjectives = {} }
-        for _, kind in ipairs({"Objectives", "SpecialObjectives"}) do
-            for _, objective in pairs(quest[kind] or {}) do
-                if unfinished(objective) and caps.objectives[objective.enrichment or objective] then
-                    -- Keep the upstream nearest-spawn algorithm, but supply only live, verified unfinished rows.
-                    target[kind][#target[kind] + 1] = { Needed = 1, Collected = 0, spawnList = objective.spawnList }
-                end
-            end
-        end
-    end
-    local spawn, zone, name = distance.GetNearestSpawnForQuest(target)
-    local map = zone and zones:GetUiMapIdByAreaId(zone)
-    local x, y = spawn and spawn[1], spawn and spawn[2]
-    if type(map) ~= "number" or map ~= map or map % 1 ~= 0 or map <= 0 or map > 100000
-        or type(x) ~= "number" or type(y) ~= "number"
-        or x ~= x or y ~= y or x < 0 or x > 100 or y < 0 or y > 100 then return end
-    return { map = map, x = x / 100, y = y / 100, title = type(name) == "string" and name or tostring(id), qid = id, phase = stage }
-end
-local nativeChanged
-function N.check()
-    local a = N.api
-    if N.changing or N.loading or N.paused or not N.point or not a then return end
-    local ok, active = pcall(a.Active)
-    if not owned(a) or (ok and active == false) then
-        N.paused, N.status = true, "manual route or pause; focus a quest to resume"
-        N.clear(false)
-    elseif N.nativePending and nativeChanged then
-        nativeChanged()
-    end
-end
-function N.refresh()
-    local explicit = N.explicit
-    N.explicit = false -- one focus gesture, not permission to take a later manual destination during a retry
-    N.check()
-    if N.loading or N.paused or not N.enabled or not N.qid or not inLog(N.qid) then N.clear(true); return end
-    local a = planner()
-    if not a then N.status = "Shortest Path Forever not ready"; N.clear(true); return end
-    if N.api ~= a then
-        if N.unsubscribe then pcall(N.unsubscribe) end
-        N.api = a
-        N.unsubscribe = a.Subscribe(function() N.check() end)
-    end
-    local ok, p = pcall(destination, N.qid)
-    if not ok or not p then N.status = "Questie has no current location"; N.clear(true); return end
-    local key = table.concat({p.qid, p.phase, p.map, p.x, p.y, p.title}, ":")
-    if key == N.key and owned(a) then N.status = "following"; return end
-    if InCombatLockdown() then
-        local following = N.point ~= nil
-        N.status = "waiting for combat to end"; N.clear(false)
-        if following then N.resume = { qid = N.qid, pin = pinKey() } end
-        return
-    end
-    if N.resume then
-        local previous = N.resume
-        N.resume = nil
-        if previous.qid == N.qid and not a.Active() and pinKey() == previous.pin then explicit = true end
-    end
-    -- Manual destinations yield only to an explicit focus choice, never a quest-progress event.
-    if not explicit and not owned(a) and (a.Active() or (C_Map.HasUserWaypoint and C_Map.HasUserWaypoint())) then
-        N.paused, N.status = true, "manual destination; focus a quest to resume"; N.clear(false); return
-    end
-    N.changing = true
-    local started, accepted = pcall(a.NavigateRoute, N.owner, {{ map = p.map, x = p.x, y = p.y,
-        title = p.title, questID = p.qid, hold = true, handins = p.phase == "turnin" and {p.qid} or nil }})
-    if started and accepted and owned(a) then
-        N.point, N.key, N.status = p, key, "following"
-    else
-        N.status = "SPF could not start the route"; N.point, N.key = nil, nil
-        if owned(a) then pcall(a.Cancel, N.owner) end
-    end
-    N.explicit, N.changing = false, false
-    if WC.destination then WC.destination.checked = -math.huge; WC.destination.tick() end
-end
-function N.choose(id)
-    N.resume = nil
-    if id ~= N.qid or N.paused then N.clear(false) end
-    N.qid, N.paused, N.explicit = id, false, true
-    N.refresh()
-end
-function N.stop()
-    N.clear(false)
-    N.qid, N.paused, N.resume, N.status = nil, true, nil, "not focusing"
-    N.changing = true
-    pcall(function() C_SuperTrack.SetSuperTrackedQuestID(0) end)
-    N.changing = false
-end
-local navQueued = false
-local function navSoon()
-    if navQueued then return end
-    navQueued = true
-    C_Timer.After(0.25, function() navQueued = false; N.refresh() end)
-end
-local function navStart()
-    local db = navDB()
-    if db.focusNavigation == nil then
-        db.focusNavigation = true
-    end
-    N.enabled = db.focusNavigation ~= false
-    if not N.focusHook and type(hooksecurefunc) == "function" and C_SuperTrack then
-        N.focusHook = pcall(hooksecurefunc, C_SuperTrack, "SetSuperTrackedQuestID", function(id)
-            if N.changing or N.loading or not N.enabled then return end
-            local a = N.api
-            -- SPF handing tracking back after a manual replacement is not a new quest choice.
-            if N.point and a and (not owned(a) or not a.Active()) then N.check(); return end
-            if id == 0 then
-                if N.qid then N.stop() end
-            elseif type(id) == "number" and id > 0 and inLog(id) then N.choose(id) end
-        end)
-        if type(C_SuperTrack.ClearAllSuperTracked) == "function" then
-            pcall(hooksecurefunc, C_SuperTrack, "ClearAllSuperTracked", function()
-                if not N.changing and not N.loading and N.qid then N.stop() end
-            end)
-        end
-    end
-    -- Optional real TomTom can still be used manually; it is never our navigation backend.
-    if type(TomTom) == "table" and type(TomTom.RegisterCallback) == "function" and N.callbackTom ~= TomTom then
-        N.callbackTom = TomTom
-        TomTom.RegisterCallback(N, "ArrowTargetChanged", function(_, uid)
-            if uid == nil or N.changing or not N.enabled or not N.qid then return end
-            N.paused, N.status = true, "manual TomTom destination; focus a quest to resume"; N.clear(false)
-        end)
-    end
-end
-local function worldPoint(p)
-    if not p then return end
-    local c, v = C_Map.GetWorldPosFromMapPos(p.map, CreateVector2D(p.x, p.y))
-    if c and v then local x, y = v:GetXY(); return c, x, y end
-end
-local function sameWorld(a, b)
-    local c, x, y = worldPoint(a)
-    local d, u, v = worldPoint(b)
-    return c and c == d and x and y and u and v and (x - u)^2 + (y - v)^2 < 4
-end
-local nativeQueued = false
-nativeChanged = function()
-    if nativeQueued then return end
-    nativeQueued = true
-    C_Timer.After(0.25, function()
-        nativeQueued = false
-        if N.changing or N.loading or N.paused or not N.point or not N.api or not owned(N.api) then return end
-        local pin = C_Map.GetUserWaypoint()
-        if not (pin and pin.position) then N.nativePending = nil; return end -- SPF clears its own marker on arrival.
-        local p = { map = pin.uiMapID, x = pin.position.x, y = pin.position.y }
-        local ok, guide = pcall(N.api.Guidance)
-        if sameWorld(p, N.point) or sameWorld(p, N.nativePin) or (ok and guide and sameWorld(p, guide.point)) then
-            N.nativePin, N.nativePending = p, nil; return
-        end
-        -- A first search has no guidance yet. Its next notification/heartbeat checks again.
-        if not ok or not guide then N.nativePending = true; return end
-        N.paused, N.status = true, "manual waypoint; focus a quest to resume"; N.clear(false)
-    end)
-end
-local nf = CreateFrame("Frame")
-nf:SetScript("OnEvent", function(_, event, questID, added)
-    if N.changing then return end
-    if event == "PLAYER_LOGIN" then
-        navStart()
-        local stale = navDB().focusWaypoint
-        if samePin(stale) then pcall(C_Map.ClearUserWaypoint) end
-        navDB().focusWaypoint = nil -- exact legacy TomTom-owned pin only; SPF owns its own recovery.
-        N.qid = TN(function() return C_SuperTrack.GetSuperTrackedQuestID() end)
-        if N.qid == 0 then N.qid = nil end
-        navSoon()
-    elseif event == "PLAYER_LOGOUT" or event == "LOADING_SCREEN_ENABLED" then
-        local following = N.point ~= nil and not N.paused
-        N.loading = true; N.clear(true)
-        if following and event == "LOADING_SCREEN_ENABLED" then N.resume = { qid = N.qid, pin = pinKey() } end
-    elseif event == "PLAYER_ENTERING_WORLD" or event == "LOADING_SCREEN_DISABLED" then
-        N.loading = false; navStart(); navSoon()
-    elseif event == "SUPER_TRACKING_CHANGED" then
-        local q = TN(function() return C_SuperTrack.GetSuperTrackedQuestID() end)
-        -- When setter hooks are available, only the explicit setter is a focus gesture.
-        -- Deferred SPF restoration and engine auto-focus events must not replace a newer route.
-        if not N.focusHook and q and q > 0 then
-            if not N.paused and (q ~= N.qid or not N.point) then N.choose(q) end
-        end
-    elseif event == "USER_WAYPOINT_UPDATED" then
-        nativeChanged()
-    elseif (event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED") and questID == N.qid then
-        N.qid, N.paused, N.status = nil, true, "quest finished or removed"; N.clear(false)
-    elseif event == "QUEST_WATCH_LIST_CHANGED" and questID == N.qid and added == false then
-        N.stop()
-    else
-        navSoon()
-    end
-end)
-for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT", "LOADING_SCREEN_ENABLED",
-    "LOADING_SCREEN_DISABLED", "SUPER_TRACKING_CHANGED", "USER_WAYPOINT_UPDATED", "QUEST_LOG_UPDATE",
-    "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "UNIT_QUEST_LOG_CHANGED", "QUEST_TURNED_IN", "QUEST_REMOVED", "ZONE_CHANGED_NEW_AREA",
-    "PLAYER_REGEN_ENABLED", "ADDON_LOADED" }) do
-    pcall(nf.RegisterEvent, nf, event)
-end
--- An explicit session-safe opt-out. SPF's own settings and path-search budgets stay untouched.
-SLASH_WCNAV1 = "/wcnav"
-SlashCmdList.WCNAV = function(msg)
-    local on = tostring(msg):lower() ~= "off"
-    navDB().focusNavigation = on; N.enabled = on
-    if on then navStart(); N.choose(superTracked()) else
-        N.clear(true)
-    end
-end
-end
--- FOCUSED_WAYPOINT_END
-local function focusNavigation(id) N.choose(id) end
-
 function OPS.track(id)
     if not id or not inLog(id) then return ack("track", id, false, "not in log") end
     -- Retire the old app planner's pin before the explicit focus choice.
     local R = WC.routeWp
     if R and R.active and type(R.clear) == "function" then R.clear(false, "companion focus") end
     if type(WC.stTag) == "function" then WC.stTag("the app's focus push") end
-    N.changing = true
     CALL(function() C_SuperTrack.SetSuperTrackedQuestID(id) end)
-    N.changing = false
-    focusNavigation(id)
     local now = superTracked()
     if type(WC.snapshotSoon) == "function" then pcall(WC.snapshotSoon, "supertrack") end
     result("track", id, now == id, now ~= id and "did not take" or nil)
 end
 
 function OPS.untrack()
-    N.stop()
     if type(WC.stTag) == "function" then WC.stTag("the app's untrack") end
     CALL(function() C_SuperTrack.SetSuperTrackedQuestID(0) end)
     if superTracked() then CALL(function() C_SuperTrack.ClearAllSuperTracked() end) end
@@ -2153,7 +1865,6 @@ end
 function OPS.unfocus(id)
     if not id or not inLog(id) then return ack("untrack", id, false, "not in log") end
     if superTracked() ~= id then return ack("untrack", id, false, "not the focused quest") end
-    N.stop()
     if type(WC.stTag) == "function" then WC.stTag("the app's unfocus") end
     CALL(function() C_SuperTrack.SetSuperTrackedQuestID(0) end)
     if superTracked() then CALL(function() C_SuperTrack.ClearAllSuperTracked() end) end
@@ -2171,7 +1882,9 @@ function OPS.unwatch(id)
     if not id or not inLog(id) then return ack("unwatch", id, false, "not in log") end
     CALL(function() C_QuestLog.RemoveQuestWatch(id) end)
     local removed = TN(function() return C_QuestLog.GetQuestWatchType(id) end) == nil
-    if removed and superTracked() == id then N.stop() end
+    if removed and superTracked() == id then
+        CALL(function() C_SuperTrack.SetSuperTrackedQuestID(0) end)
+    end
     result("unwatch", id, removed)
 end
 

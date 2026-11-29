@@ -5,9 +5,9 @@
 ## Group: WowCompanion
 ## Notes: Feeds the Quests room on the Thor's bottom screen
 ## Author: DS Forever
-## Version: Set 433
+## Version: Set 434
 ## DefaultState: enabled
 ## Dependencies: WowCompanion
-## OptionalDeps: QuestieDB, Questie, ShortestPathForever
+## OptionalDeps: QuestieDB, Questie
 Quests.lua
 Tracker.lua

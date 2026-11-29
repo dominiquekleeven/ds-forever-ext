@@ -62,7 +62,6 @@ object AddonPictures {
                 ThirdPartyAddons.MANNERS.id -> manners(c, kit)
                 ThirdPartyAddons.QUESTTRAIL.id -> questTrail(c, kit, ready)
                 ThirdPartyAddons.TOMTOM.id -> questTrail(c, kit, ready)
-                ThirdPartyAddons.SHORTESTPATH.id -> questTrail(c, kit, ready)
                 else -> glyph(c)
             }
         }

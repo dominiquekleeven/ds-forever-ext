@@ -13,16 +13,14 @@ class FocusMenuTest(unittest.TestCase):
             WC.routeWp={active=true,clear=function() WC.routeWp.active=false end}
         """)
         code = (ADDONS / "WowCompanionQuests/Quests.lua").read_text()
-        # The actual command functions share the same N and focusNavigation locals in the real file.
-        lua.execute("N=WC.focusNav;focusNavigation=function(id) N.choose(id) end")
         for sig in ("function OPS.track(", "function OPS.untrack(", "function OPS.unfocus("):
             function(lua, code, sig)
         lua.execute("""
-            OPS.track(42);assert(N.point and N.qid==42 and not WC.routeWp.active)
-            OPS.track(43);settle();assert(N.qid==43 and goal.x==43)
-            OPS.unfocus(42);assert(N.qid==43)
-            OPS.unfocus(43);assert(not N.point and not goal)
-            OPS.track(42);OPS.untrack();assert(not N.point and not goal)
+            OPS.track(42);assert(qid==42 and not WC.routeWp.active)
+            OPS.track(43);settle();assert(qid==43)
+            OPS.unfocus(42);assert(qid==43)
+            OPS.unfocus(43);assert(qid==0)
+            OPS.track(42);OPS.untrack();assert(qid==0)
         """)
 
     def test_native_menu_suspends_and_restores_existing_capture(self):

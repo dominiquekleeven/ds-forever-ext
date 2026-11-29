@@ -3,8 +3,8 @@
 Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an official upstream release.
 
 - Updated to upstream **1.0.38** (`7552e1f3`), with its Home editor, controller situations, sticky character settings, loading/input fixes, HTTPS downloads, and memory improvements. Fork-specific integration notes: [UPSTREAM_1_0_38_EXT.md](UPSTREAM_1_0_38_EXT.md).
-- This is **1.0.38-ext.12**, version code **1532**, signed with the existing Ext key. Install over an earlier Ext build; do not uninstall or clear data. Questie, SPF route navigation, GPU driver selections, and independent FPS measurements remain part of this fork. Polestar is not restored.
-- The existing one-time Ext migration uses a **30 FPS game cap with Lossless frame generation enabled at 2×**, targeting 60 output FPS. Ext.12 does not repeat that migration or reset later manual choices. The prior settings are retained privately for recovery. Settings apply to the next game launch, not by forcibly restarting a running game.
+- This is **1.0.38-ext.13**, version code **1533**, signed with the existing Ext key. Install over an earlier Ext build; do not uninstall or clear data. Questie, the DS Forever compass, GPU driver selections, and independent FPS measurements remain part of this fork. Polestar is not restored.
+- The existing one-time Ext migration uses a **30 FPS game cap with Lossless frame generation enabled at 2×**, targeting 60 output FPS. Ext.13 does not repeat that migration or reset later manual choices. The prior settings are retained privately for recovery. Settings apply to the next game launch, not by forcibly restarting a running game.
 - Supply your own licensed **Lossless.dll** if it is not already imported. The DLL is never bundled or downloaded. Without it, frame generation stays inactive and the game keeps the 30 FPS cap. A 60 FPS target is not a promise of measured output; the HUD continues to report actual measurements.
 - Upstream now applies extra low-memory graphics reductions on 12 GB models as well as 8 GB models, and Light 8 automatically on 8 GB devices. This can reduce spell/particle detail. It also enables a video-memory cap and native BC textures on detected Adreno devices. Physical-device results remain unverified for this merged release.
 - Choose the bundled GPU driver, Android's system driver, or an imported compatible ARM64 Adrenotools driver ZIP. Turnip is not required in its name: Qualcomm Adreno and other compatible packages are accepted too.
@@ -27,12 +27,19 @@ Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an 
 
 - The large bottom map's quest list now locates quests through the same native-first/Questie-fallback markers that it draws. Selecting a known marker centers the camera on that point, including another quest in the same zone, instead of the zone midpoint. Unknown locations retain the existing zone-name fallback. Questie/TomTom data and the Home minimap are unchanged; device acceptance is still needed.
 
-### Ext.12 large-map follow-up
+### Ext.13 Home expanded-map selection and SPF removal
+
+- Selecting a tracked quest or tapping its numbered marker on Home's expanded map now glides to the selected objective or turn-in, centered beside the quest list. This fixes the separate Home camera path that could leave distant left/right objectives offscreen. Questie fallback and native Blizzard points use the same selection camera. At the zone zoom limit, the selected marker takes priority; the player can remain offscreen. The compact minimap, manual camera controls and corpse priority remain unchanged.
+- Shortest Path Forever is no longer downloaded, installed, enabled or offered in Settings. Its quest bridge and bottom-map walking-line export are removed. The existing DS Forever compass and native quest focus/waypoint handling remain; no replacement navigation add-on is installed. Native guidance depends on available game positions, not a terrain route. See [navigation and migration details](NAVIGATION_EXT.md).
+- With WoW fully closed, an installer-recorded SPF folder moves intact to unique disabled add-on storage. SavedVariables and unrecorded manual installs stay untouched. No uninstall, data clearing or settings reset is needed. Installer set 434 delivers the changed add-ons on the next launch through Ext.
+- Focus/unfocus, untracking and guarded abandon remain supported. AH gamepad/touch separation, driver choices, independent FPS measurements and logout-only settings serialization are retained. Physical Thor gameplay and performance remain unverified.
+
+### Retained Ext.12 large-map follow-up
 
 - A in the right quest list sends an explicit focus action even if the quest is already focused. This resumes its navigation instead of treating native quest focus as proof that the navigation arrow is following it. Repeated focus does not toggle the quest off or delete manual waypoints.
 - Quest-list camera movement centers the selected numbered marker in the visible map area left of the drawer. The final clamp no longer moves that target away at the edge of the canvas. World/continent transitions keep the quest list selected, and a map without a shared canvas still receives marker centering after switching. Native point precedence, Questie turn-ins and unknown-location fallback remain unchanged. Thor acceptance is still needed.
 
-### Ext.12 Questie + SPF integration
+### Historical Ext.12 Questie + SPF integration (SPF removed in Ext.13)
 
 - Official Shortest Path Forever 1.45.3 replaces the managed TomTom-only quest backend. Questie 12.12.0 remains pinned. The installer validates SPF's official archive and load files, exposes its add-on card, and no longer retires SPF. Previously managed TomTom moves through the protected backup path; SavedVariables and unrecorded manual add-ons stay intact.
 - The chosen quest follows verified unfinished objectives, NPC/action/talk steps and special objectives, then its turn-in NPC. A live unfinished 1/1 action is not mistaken for completion. Owner-scoped held stops remain at objectives/turn-ins until the quest state changes. Identical goals do not restart the planner, and same-coordinate phase changes use SPF's in-place resubmission.

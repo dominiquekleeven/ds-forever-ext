@@ -127,14 +127,6 @@ object ThirdPartyAddons {
             "68a93f8dfa4ecd3cafe28b0999b47ee62e65f0096b5e5982e6725ba83c10bffc", listOf("TomTom"),
             url = "https://cdn.wowinterface.com/downloads/file7032/TomTom-v4.4.1-release.zip?179406251815"))
 
-    /** Official Forever release, downloaded separately with its embedded ForeverCore and notices. */
-    val SHORTESTPATH = Addon(
-        id = "shortestpath", title = "Shortest Path Forever",
-        what = "Walking and transport routes for quest destinations; settings: /path",
-        by = "cjber", license = "GPL-3.0-or-later", repo = "cjber/shortest-path-forever", version = "1.45.3",
-        core = Pkg("v1.45.3", "ShortestPathForever-v1.45.3-forever.zip", 20_019_152L,
-            "09a54bb8ed17d4cff74211321202b4c66de180a7e9e53f5713a7ec52ff993ef9", listOf("ShortestPathForever")))
-
     /**
      * QUESTTRAIL (Krom, MIT; CurseForge project 1725624; Map's "Quest tracking: QuestTrail", the user: "Download it
      * (Add-ons tab)"): learns where quests are taken, done and handed in; a guidance arrow that plans the route. One folder,
@@ -170,7 +162,7 @@ object ThirdPartyAddons {
         core = Pkg("1.11.0", "Manners-v1.11.0.zip", 3_654_185L, "20dc080b26687fd2de4a457283fd27f09c1096a6d45df2b41f8d290a1b6a03ef",
             listOf("Manners"), url = "https://mediafilez.forgecdn.net/files/9408/996/Manners-v1.11.0.zip"))
 
-    var ALL: List<Addon> = listOf(SPOKEN, QUESTIE, SHORTESTPATH, TOMTOM, QUESTTRAIL, MANNERS)
+    var ALL: List<Addon> = listOf(SPOKEN, QUESTIE, TOMTOM, QUESTTRAIL, MANNERS)
         internal set                                            // the off-device test swaps in its own
 
     /** "1.5 GB" / "447 MB" */
@@ -209,15 +201,6 @@ object ThirdPartyAddons {
             prefs?.put("questie.core", true)
             prefs?.put("questie.migrated", true)
             prefs?.put("questie.replacement1122", true)
-        }
-        if (prefs?.get("shortestpath.navigation1128", false) != true) {
-            prefs?.put("shortestpath.core", true)
-            prefs?.put("shortestpath.migrated", true)
-            if (prefs?.get("tomtom.navigation1125", false) == true) {
-                prefs?.put("tomtom.core", false)
-                prefs?.put("tomtom.migrated", true)
-            }
-            prefs?.put("shortestpath.navigation1128", true)
         }
         // test40: Polestar / QuestTrail installed while Map's setting switched them in (no Install of their own then): their Install
         // stands now, so they stay until their Uninstall (once, flagged)
@@ -560,6 +543,9 @@ object ThirdPartyAddons {
         runCatching { retirePolestar(flavorRoot) }
             .onSuccess { if (it) lines.add("Polestar moved to disabled storage") }
             .onFailure { lines.add("Polestar retirement deferred (${DependencyAddons.reasonOf(it)})") }
+        runCatching { retireShortestPath(flavorRoot) }
+            .onSuccess { if (it) lines.add("Shortest Path Forever moved to disabled storage") }
+            .onFailure { lines.add("Shortest Path Forever retirement deferred (${DependencyAddons.reasonOf(it)})") }
         for (a in ALL) for ((key, p) in a.pkgs()) {
             val name = if (key == "core") a.title else "${a.title} ${key.replaceFirstChar { it.uppercase() }}"
             try {
@@ -629,14 +615,13 @@ object ThirdPartyAddons {
         // Do this on every start, including an already-recorded install; QuestieDB stays independently managed.
         for (a in ALL.filter { startupManaged(it) && coreWanted(it) }) {
             val why = runCatching {
-                val targets = if (a.id == QUESTIE.id) setOf("Questie", "QuestieDB") else setOf("ShortestPathForever")
+                val targets = setOf("Questie", "QuestieDB")
                 val enabled = LauncherSetup.reenable(File(flavorRoot, "WTF"), DependencyAddons.gameRunning, targets)
                 when {
                     DependencyAddons.gameRunning() -> "enable check waits until the game is closed"
                     enabled.failed > 0 -> "could not enable in ${enabled.failed} AddOns.txt files; check storage access and start again"
                     !installed(a, "core") -> "download/install pending; check Settings > Add-ons"
-                    a.id == QUESTIE.id -> DependencyAddons.questieDbProblem(File(flavorRoot, "Interface/AddOns/QuestieDB"))
-                    else -> shortestPathProblem(File(flavorRoot, "Interface/AddOns/ShortestPathForever"))
+                    else -> DependencyAddons.questieDbProblem(File(flavorRoot, "Interface/AddOns/QuestieDB"))
                 }
             }.getOrElse { "dependency check failed: ${DependencyAddons.reasonOf(it)}" }
             putState(a, "core", state(a, "core").put("readyWhy", why ?: ""))
@@ -660,8 +645,7 @@ object ThirdPartyAddons {
             val fs = folders(a, key).ifEmpty { if (startupManaged(a)) pkgOf(a, key)?.folders.orEmpty() else emptyList() }
             val gone = fs.filter { DependencyAddons.installedVersion(File(addons, it)) == null ||
                 (a.id == QUESTIE.id && it == "Questie" && !questieForever(File(addons, it))) ||
-                (a.id == TOMTOM.id && tomTomProblem(File(addons, it)) != null) ||
-                (a.id == SHORTESTPATH.id && shortestPathProblem(File(addons, it)) != null) }
+                (a.id == TOMTOM.id && tomTomProblem(File(addons, it)) != null) }
             if (fs.isEmpty() || gone.isEmpty()) continue
             putState(a, key, JSONObject())
             log("add-ons: ${a.id}-$key: ${gone.joinToString()} missing from AddOns: installed again")
@@ -671,17 +655,7 @@ object ThirdPartyAddons {
     /** not a failure of the package: it goes in at the next start (the game started meanwhile, not enough room) */
     private class Later(msg: String) : IOException(msg)
 
-    private fun startupManaged(a: Addon): Boolean = a.id == QUESTIE.id || a.id == SHORTESTPATH.id
-
-    internal fun shortestPathProblem(dir: File): String? {
-        val toc = File(dir, "ShortestPathForever.toc")
-        if (DependencyAddons.tocField(toc, "Interface")?.split(',')?.map { it.trim() }?.contains("16001") != true ||
-            DependencyAddons.tocField(toc, "Version") != SHORTESTPATH.version) return "the pinned Forever TOC is missing or incompatible"
-        val entries = toc.readLines().map { it.trim().replace('\\', '/') }.filter { it.isNotEmpty() && !it.startsWith("#") }
-        val required = listOf("Core/API.lua", "Core/APIInput.lua", "Core/APIStops.lua", "Libs/ForeverCore/Core/Loader.lua", "Libs/ForeverCore/Core/APIKit.lua", "Libs/ForeverCore/Core/API.lua", "Libs/ForeverCore/Begin.lua", "Libs/ForeverCore/End.lua")
-        val missing = (required + entries).firstOrNull { it !in entries || !File(dir, it).isFile }
-        return missing?.let { "missing load file: $it" }
-    }
+    private fun startupManaged(a: Addon): Boolean = a.id == QUESTIE.id
 
     /** Accept only the pinned official package with Forever support and a complete load list. */
     internal fun tomTomProblem(dir: File): String? {
@@ -755,8 +729,7 @@ object ThirdPartyAddons {
         // (review, 2026-11-11) and still whole: every folder the package brings is there with its .toc
         val staged = runCatching { mark.readText() }.getOrNull() == sig(p) &&
             p.folders.all { DependencyAddons.installedVersion(File(staging, it)) != null } &&
-            (a.id != TOMTOM.id || tomTomProblem(File(staging, "TomTom")) == null) &&
-            (a.id != SHORTESTPATH.id || shortestPathProblem(File(staging, "ShortestPathForever")) == null)
+            (a.id != TOMTOM.id || tomTomProblem(File(staging, "TomTom")) == null)
         // #556: an unpack the app's close cut short goes on where it stopped (what it already wrote needs no room again)
         val resume = !staged && unpackCutShort(staging, p)
         val have = if (resume) runCatching { staging.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L) else 0L
@@ -789,9 +762,6 @@ object ThirdPartyAddons {
                 if (a.id == QUESTIE.id) require(questieForever(File(staging, "Questie"))) { "Questie needs the Forever contract-4 package" }
                 if (a.id == TOMTOM.id) require(tomTomProblem(File(staging, "TomTom")) == null) {
                     "TomTom needs its pinned Forever-compatible package"
-                }
-                if (a.id == SHORTESTPATH.id) require(shortestPathProblem(File(staging, "ShortestPathForever")) == null) {
-                    "Shortest Path Forever needs its pinned Forever-compatible package"
                 }
                 mark.writeText(sig(p))
                 File(staging, UNPACKING).delete()                          // after the mark: never a moment with neither
@@ -851,6 +821,33 @@ object ThirdPartyAddons {
         putState(a, key, JSONObject())
         // a module goes out with its core
         if (key == "core") for (m in a.modules) if (installed(a, m.id)) moveOut(a, m.id, flavorRoot)
+    }
+
+    /** Retire only a recorded SPF install; do not adopt a manually installed folder.
+     * Use the unpruned disabled storage and the existing rollback-capable move transaction. */
+    @Synchronized internal fun retireShortestPath(flavorRoot: File): Boolean {
+        loadState()
+        val st = stateJ.optJSONObject("shortestpath/core") ?: return false
+        if (st.optString("in").isEmpty()) return false
+        val recorded = st.optJSONArray("folders") ?: return false
+        require(recorded.length() == 1 && recorded.optString(0) == "ShortestPathForever") { "unrecognized managed SPF folder" }
+        if (DependencyAddons.gameRunning()) throw Later("the game is running")
+        val iface = File(flavorRoot, "Interface")
+        val addons = File(iface, "AddOns")
+        val source = File(addons, "ShortestPathForever")
+        if (source.exists()) {
+            require(source.canonicalFile.parentFile == addons.canonicalFile && !java.nio.file.Files.isSymbolicLink(source.toPath())) { "linked SPF folder" }
+            val disabled = File(iface, "AddOns-disabled-dsforever").apply { mkdirs() }
+            require(!java.nio.file.Files.isSymbolicLink(disabled.toPath()) && disabled.canonicalFile.parentFile == iface.canonicalFile) { "linked disabled storage" }
+            var target = File(disabled, source.name)
+            var n = 2
+            while (target.exists()) target = File(disabled, "${source.name}~${n++}")
+            moveDir(source, target, "SPF could not be moved to disabled storage")
+        }
+        stateJ.remove("shortestpath/core")
+        val file = File(dir ?: throw IOException("missing add-on state folder"), "state.json")
+        file.writeText(stateJ.toString()); stateAt = file.lastModified()
+        return true
     }
 
     /** Retire the two named Polestar add-ons even in a copied game folder, plus recorded package folders.
