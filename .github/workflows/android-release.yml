@@ -44,8 +44,9 @@ jobs:
           AH_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots
           GATHER_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots
         run: |
-          bash gradlew --no-daemon --no-configuration-cache --max-workers=2 \
-            -Dorg.gradle.parallel=false '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8' \
+          bash gradlew --no-daemon --no-configuration-cache --max-workers=1 \
+            --init-script tools/test-resources.gradle \
+            -Dorg.gradle.parallel=false '-Dorg.gradle.jvmargs=-Xmx2560m -Dfile.encoding=UTF-8' \
             -Pkotlin.compiler.execution.strategy=in-process \
             :app:testModernDebugUnitTest --tests '*WowGpuDriversTest' --tests '*OutputFpsTest' \
             --tests '*GameFpsTest' --tests '*FpsCounterTest' --tests '*PerformanceTilesRoomTest' \
@@ -75,8 +76,9 @@ jobs:
           curl --fail --location --retry 3 --output "$TOMTOM_ZIP" \
             'https://cdn.wowinterface.com/downloads/file7032/TomTom-v4.4.1-release.zip?179406251815'
           echo "68a93f8dfa4ecd3cafe28b0999b47ee62e65f0096b5e5982e6725ba83c10bffc  $TOMTOM_ZIP" | sha256sum --check
-          bash gradlew --no-daemon --no-configuration-cache --max-workers=2 \
-            -Dorg.gradle.parallel=false '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8' \
+          bash gradlew --no-daemon --no-configuration-cache --max-workers=1 \
+            --init-script tools/test-resources.gradle \
+            -Dorg.gradle.parallel=false '-Dorg.gradle.jvmargs=-Xmx2560m -Dfile.encoding=UTF-8' \
             -Pkotlin.compiler.execution.strategy=in-process \
             :dsforever:testDebugUnitTest --tests '*QuestieReplacementTest' --tests '*ExtUpdateTest' \
             --tests '*AddonsReenableTest' --tests '*PolestarGuideTest' --tests '*ThirdPartyAddonsTest' \

@@ -43,6 +43,14 @@ class ParallelReleaseTest(unittest.TestCase):
         self.assertIn('if: always()\n        run: rm -f "$RUNNER_TEMP/ext-release.p12"',
                       JOBS["build"])
 
+    def test_test_resources_are_bounded_without_changing_the_signing_job(self):
+        self.assertEqual(2, JOBS["tests"].count("--init-script tools/test-resources.gradle"))
+        self.assertEqual(2, JOBS["tests"].count("-Xmx2560m"))
+        self.assertNotIn("--init-script", JOBS["build"])
+        limits = (Path(__file__).resolve().parent / "test-resources.gradle").read_text()
+        for setting in ("maxHeapSize = '2g'", "maxParallelForks = 1", "forkEvery = 1"):
+            self.assertIn(setting, limits)
+
 
 if __name__ == "__main__":
     unittest.main()

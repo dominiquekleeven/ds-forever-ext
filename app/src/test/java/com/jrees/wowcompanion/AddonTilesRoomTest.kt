@@ -24,7 +24,8 @@ import java.io.File
 /**
  * SETTINGS > ADD-ONS AS PICTURE CARDS, off-device (the beautify pass, 2026-11-17; the user: "I REALLY REALLY love what you did with the
  * top screen settings menu with the pictures and want to do something similar to the other menus"): the room built as the host builds
- * it, the Add-ons tab's Import button over ONE row of standard tiles (Polestar, Spoken, Manners; QuestTrail only while a copy is there),
+ * it, the Add-ons tab's Import button over ONE row of standard tiles (Questie, TomTom, Spoken, Manners; QuestTrail only while a copy is
+ * there; Polestar is retired),
  * the Top screen's geometry, Top's badges, the band under the row with the ONE action first, Uninstall twice, lines that cannot act not
  * drawn, the controller's walk (A opens, the cursor stays on the card, Down into the band, B back on the card, then the tab row).
  *
@@ -201,7 +202,6 @@ class AddonTilesRoomTest {
 
     /** Import first, then ONE headless row of standard cards (232 x 184, the Top screen's numbers), no heading over them */
     @Test fun addOnsAreOneRowOfStandardCards() {
-        Settings.polestarGuide = PolestarGuide.ON; installed("polestar")
         val r = room()
         val gb = r.groupBoxes.first { it.group == SettingsTabs.Group.CARDS }
         assertEquals(View.VISIBLE, gb.box.visibility)
@@ -290,60 +290,17 @@ class AddonTilesRoomTest {
         assertEquals(listOf("core"), cards(r).bandKeys())
     }
 
-    /** Polestar: its first line is the quest guide's own On / Off (the user, 2026-11-12: "add a toggle in settings to turn it on and
-     *  off"; for a base add-on Install / Uninstall IS that choice), one tap each way; when installed and on, the design's Quest tracking
-     *  Vanilla / Polestar (the line ThirdPartyAddons.POLESTAR.usedIn names), then the QoL switches only with a character; Restart only
-     *  while the game runs and a change waits for it */
-    @Test fun polestarBand() {
-        Settings.polestarGuide = PolestarGuide.ON; installed("polestar")
-        GameUi.character = "Sample-Realm"
-        val r = room(game = true)
-        open(r, "polestar")
-        assertEquals(listOf("core", "qt", "pq.1", "pq.2", "pq.4"), cards(r).bandKeys())
-        val first = AddonCards.lines(ThirdPartyAddons.POLESTAR, AddonCards.Env()).first()
-        assertEquals("Quest guide", first.label); assertEquals(listOf("On", "Off"), first.words); assertEquals(0, first.chosen)
-        val qt = AddonCards.lines(ThirdPartyAddons.POLESTAR, AddonCards.Env())[1]
-        assertTrue("usedIn names this line", ThirdPartyAddons.POLESTAR.usedIn!!.endsWith(qt.label!!))
-        assertEquals(listOf("Vanilla", "Polestar"), qt.words); assertEquals(1, qt.chosen)
-        shot(r, "add_06_band_polestar")
-        // Auto vendor On (per character): guide On, Off, tracking Vanilla, Polestar, quest On, Off, vendor On
-        tap(cards(r), bandButtons(r)[6]); lay(r)
-        assertTrue(PolestarQol.on("Sample-Realm", PolestarQol.VENDOR))
-        // no character: no per-character lines (no dead stops)
-        GameUi.character = null; lay(r)
-        assertEquals(listOf("core", "qt"), cards(r).bandKeys())
-        // Quest tracking Vanilla = the guide Off (one choice): it moves out at the next start, Restart game while the game runs
-        tap(cards(r), bandButtons(r)[2]); lay(r)
-        assertEquals(PolestarGuide.OFF, Settings.polestarGuide)
-        assertEquals("vanilla", Settings.questTracking)
-        assertEquals(listOf("core", "restart"), cards(r).bandKeys())
-        assertTrue("Off: dimmed", AddonCards.dimmed(ThirdPartyAddons.POLESTAR))
-        assertEquals("", AddonCards.status(ThirdPartyAddons.POLESTAR, AddonCards.Env(gameRunning = true)))
-        shot(r, "add_07_band_polestar_restart")
-        // On: back (one tap)
-        tap(cards(r), bandButtons(r)[0]); lay(r)
-        assertEquals(PolestarGuide.ON, Settings.polestarGuide)
-        // Off: one tap too (it was Uninstall twice)
-        tap(cards(r), bandButtons(r)[1]); lay(r)
-        assertEquals(PolestarGuide.OFF, Settings.polestarGuide)
-    }
-
-    /** Polestar not asked yet and not here: the guide line with neither lit; Off is ONE tap (no download started and stopped) */
-    @Test fun polestarNotAskedOffInOneTap() {
+    /** Polestar is retired (commit b967b24d): the card is not in the row and no longer in the registry, so nothing can ask for it */
+    @Test fun polestarCardIsRetired() {
         val r = room()
-        open(r, "polestar")
-        assertEquals(listOf("core"), cards(r).bandKeys())
-        assertEquals(-1, AddonCards.lines(ThirdPartyAddons.POLESTAR, AddonCards.Env()).first().chosen)
-        shot(r, "add_06b_band_polestar_not_asked")
-        tap(cards(r), bandButtons(r)[1]); lay(r)
-        assertEquals(PolestarGuide.OFF, Settings.polestarGuide)
-        assertFalse(ThirdPartyAddons.coreWanted(ThirdPartyAddons.POLESTAR))
+        assertFalse("no Polestar card", cards(r).cardIds().contains("polestar"))
+        assertFalse("no Polestar in the registry", ThirdPartyAddons.ALL.any { it.id == "polestar" })
+        assertEquals(listOf("questie", "tomtom", "spoken", "manners"), cards(r).cardIds())
     }
 
     /** QuestTrail: only while a copy is there, last (so it never leaves a hole); its band its Uninstall */
     @Test fun questTrailCardOnlyWhileThere() {
         installed("questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
-        Settings.polestarGuide = PolestarGuide.ON; installed("polestar", "questtrail")
         val r = room()
         assertEquals(listOf("questie", "tomtom", "spoken", "manners", "questtrail"), cards(r).cardIds())
         open(r, "questtrail")
@@ -388,7 +345,7 @@ class AddonTilesRoomTest {
             VoiceModels.offered = { true }
             cache.set(ImportedAddons, listOf(ImportedAddons.Imported("Bagnon", "Bagnon", "11.0", 1_400_000L, 0L),
                 ImportedAddons.Imported("Details", "Details! Damage Meter", "3.4.1", 6_200_000L, 0L)))
-            installed("polestar"); Settings.polestarGuide = PolestarGuide.ON
+            installed("spoken")
             val r = room()
             assertTrue("Voice opens with the tab", SettingsTabs.Group.VOICE in r.open)
             assertTrue("Imported folded", SettingsTabs.Group.IMPORTED !in r.open)
@@ -408,7 +365,7 @@ class AddonTilesRoomTest {
     /** Down from the tabs: Import, then the cards; A opens a band with the cursor on its card; Down into the band; B back on the card;
      *  B again the tab row */
     @Test fun aOpensTheBandAndBStepsBack() {
-        installed("manners"); ThirdPartyAddons.setCore(ThirdPartyAddons.MANNERS, true)
+        installed("spoken"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true)
         val r = room(); hold(r)
         var left = false
         r.pad.onLeave = { left = true }
@@ -417,26 +374,26 @@ class AddonTilesRoomTest {
         press(r, "PADDDOWN")                                            // Import
         press(r, "PADDDOWN")                                            // the cards' row, the card nearest in x (the middle one)
         val boxes = cardBoxes(r)
-        val manners = boxes.getValue("manners")
-        assertEquals(manners, r.pad.focusBox())
+        val spoken = boxes.getValue("spoken")
+        assertEquals(spoken, r.pad.focusBox())
         shot(r, "add_14_cursor_on_card")
         press(r, "PADDLEFT"); press(r, "PADDLEFT")
         assertEquals(boxes.values.first(), r.pad.focusBox())
         press(r, "PADDLEFT")                                            // the row's end: it stays
         assertEquals(boxes.values.first(), r.pad.focusBox())
         press(r, "PADDRIGHT"); press(r, "PADDRIGHT")
-        assertEquals(manners, r.pad.focusBox())
+        assertEquals(spoken, r.pad.focusBox())
         press(r, "PAD1")
-        assertEquals("manners", cards(r).openCard)
-        assertEquals("the cursor stays on the card", manners, r.pad.focusBox())
+        assertEquals("spoken", cards(r).openCard)
+        assertEquals("the cursor stays on the card", spoken, r.pad.focusBox())
         shot(r, "add_15_cursor_on_open_card")
         press(r, "PADDDOWN")
         val inBand = r.pad.focusBox()!!
-        assertTrue("into the band", inBand.top > manners.bottom)
+        assertTrue("into the band", inBand.top > spoken.bottom)
         shot(r, "add_10_cursor_in_band")
         press(r, "PAD2")
         assertNull(cards(r).openCard)
-        assertEquals("back on its card", manners, r.pad.focusBox())
+        assertEquals("back on its card", spoken, r.pad.focusBox())
         press(r, "PAD2")
         assertTrue(r.pad.onTabRow)
         assertFalse(left)
@@ -463,7 +420,7 @@ class AddonTilesRoomTest {
      *  Dark x3) - the themes area's own render set: OLED Bronze, OLED Rose, Dark Silver */
     @Test fun shotsThemes() {
         out ?: return
-        installed("spoken", "polestar"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true); Settings.polestarGuide = PolestarGuide.ON
+        installed("spoken"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true)
         for (t in listOf("oled_bronze", "oled_rose", "dark_silver")) {
             Theme.use(t)
             val r = room()
@@ -478,7 +435,6 @@ class AddonTilesRoomTest {
     @Test fun shotsLanguagesNoKitAndSheet() {
         val d = out ?: return
         installed("spoken"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true)
-        Settings.polestarGuide = PolestarGuide.ON; installed("polestar", "spoken")
         for (l in listOf("es", "fr")) {
             lang(l)
             val r = room(); open(r, "spoken"); shot(r, "add_11_$l")
@@ -487,13 +443,12 @@ class AddonTilesRoomTest {
         val nk = room(kit = false); shot(nk, "add_12_nokit")
         open(nk, "spoken"); shot(nk, "add_13_nokit_band")
         // the sheet: each picture at the band's 438 x 220, kit (top row) and no kit (bottom row)
-        installed("polestar", "spoken", "manners", "questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
         val sheet = Bitmap.createBitmap(4 * 458 + 20, 2 * 260 + 20, Bitmap.Config.ARGB_8888)
         val c = Canvas(sheet); c.drawColor(Theme.ink)
         val p = Paint().apply { color = android.graphics.Color.WHITE; textSize = 18f }
         for ((row, kit) in listOf(true, false).withIndex()) {
             if (kit) art() else art(null)
-            val adds = listOf(ThirdPartyAddons.POLESTAR, ThirdPartyAddons.SPOKEN, ThirdPartyAddons.MANNERS, ThirdPartyAddons.QUESTTRAIL)
+            val adds = listOf(ThirdPartyAddons.QUESTIE, ThirdPartyAddons.SPOKEN, ThirdPartyAddons.MANNERS, ThirdPartyAddons.QUESTTRAIL)
             repeat(2) {
                 for ((i, a) in adds.withIndex()) {
                     val r = RectF(20f + i * 458f, 30f + row * 260f, 20f + i * 458f + 438f, 30f + row * 260f + 220f)
