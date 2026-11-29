@@ -243,7 +243,7 @@ object LauncherSetup {
         }
         val action = if (missing.isNotEmpty()) "install" else "update"
         // THE LOOP'S OWN EVIDENCE: this app installed and verified THIS set before, and it is missing / changed again now
-        val gone = kept != null && kept.optBoolean("ok") && kept.optInt("set") == appSet && appSet != null && kept.optLong("at") > 0
+        val gone = kept != null && kept.optBoolean("ok") && kept.optInt("set") == appSet && kept.optLong("at") > 0
         val again = if (gone) kept!!.optInt("again") + 1 else 0
         val since = if (gone) " (installed and checked ${GameLife.minutes((now - kept!!.optLong("at")).coerceAtLeast(0L))} ago; " +
             "${if (missing.isNotEmpty()) "missing now: ${missing.joinToString()}" else "${differ.size} files changed"}: removed by something else, time $again)" else ""

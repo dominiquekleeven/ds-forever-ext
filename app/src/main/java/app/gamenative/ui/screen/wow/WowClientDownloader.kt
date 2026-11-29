@@ -85,8 +85,11 @@ object WowClientDownloader {
     fun exe(gameRoot: File): File = product(gameRoot).exe(gameRoot)
 
     /** the row the game runs of the game folder holding [buildInfo] */
-    fun readBuildInfo(buildInfo: File): Map<String, String>? =
-        runCatching { activeBuild(buildInfo.absoluteFile.parentFile).row }.getOrNull()
+    fun readBuildInfo(buildInfo: File): Map<String, String>? = runCatching {
+        // A file with no parent folder has no build to read; the caller sees no row, as before.
+        val dir = buildInfo.absoluteFile.parentFile ?: return@runCatching null
+        activeBuild(dir).row
+    }.getOrNull()
 
     /**
      * [region]: the player's pick (GameRegion.chosen; the user, 2026-11-11: regions fix): the build checked, and then updated, is that

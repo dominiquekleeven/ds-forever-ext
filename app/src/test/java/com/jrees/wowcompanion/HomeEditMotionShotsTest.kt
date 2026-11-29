@@ -601,7 +601,7 @@ class HomeEditMotionShotsTest {
     // ---------------------------------------------------------------- review round 2: no jumps
 
     private val partClass by lazy { Class.forName("com.jrees.wowcompanion.HomeView\$Part") }
-    private fun part(name: String): Any = partClass.enumConstants.first { (it as Enum<*>).name == name }
+    private fun part(name: String): Any = partClass.enumConstants!!.first { (it as Enum<*>).name == name }
     /** [box] as drawn through [partName]'s pose now (HomeView.partMatrix: the chrome's and the paint's) */
     private fun posed(home: HomeView, partName: String, box: RectF): RectF {
         val m = android.graphics.Matrix()

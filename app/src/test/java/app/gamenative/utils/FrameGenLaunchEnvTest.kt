@@ -31,8 +31,8 @@ class FrameGenLaunchEnvTest {
         val root = tempDir()
         val c = container(root)
         // the layer's manifest from an earlier armed run, and a player DLL copy: Off still launches as without the feature
-        val manifest = File(root, ".local/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json").apply { parentFile.mkdirs(); writeText("{}") }
-        File(root, ".local/share/lsfg-vk/Lossless.dll").apply { parentFile.mkdirs(); writeBytes(pe(dll = true)) }
+        val manifest = File(root, ".local/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json").apply { parentFile!!.mkdirs(); writeText("{}") }
+        File(root, ".local/share/lsfg-vk/Lossless.dll").apply { parentFile!!.mkdirs(); writeBytes(pe(dll = true)) }
         LsfgVkManager.dsForeverExtras(FrameGen.Snapshot(false, 2, 0.8f, true), true).forEach { (k, v) -> c.putExtra(k, v) }
         val env = EnvVars("VK_LAYER_PATH=/usr/share/vulkan/implicit_layer.d TU_DEBUG=x")
         val before = env.toString()
@@ -47,8 +47,8 @@ class FrameGenLaunchEnvTest {
         // Wow-ARM64.exe in Turnip's kgsl_bo_finish ~20 s after the account pick (11-11)
         val root = tempDir()
         val c = container(root)
-        val manifest = File(root, ".local/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json").apply { parentFile.mkdirs(); writeText("{}") }
-        File(root, ".local/share/lsfg-vk/Lossless.dll").apply { parentFile.mkdirs(); writeBytes(pe(dll = true)) }
+        val manifest = File(root, ".local/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json").apply { parentFile!!.mkdirs(); writeText("{}") }
+        File(root, ".local/share/lsfg-vk/Lossless.dll").apply { parentFile!!.mkdirs(); writeBytes(pe(dll = true)) }
         LsfgVkManager.dsForeverExtras(FrameGen.Snapshot(true, 2, 0.8f, true), true).forEach { (k, v) -> c.putExtra(k, v) }
         assertTrue(LsfgVkManager.isNativeBackend(c))
         val env = EnvVars("VK_LAYER_PATH=/usr/share/vulkan/implicit_layer.d")
@@ -63,7 +63,7 @@ class FrameGenLaunchEnvTest {
     @Test fun onWithTheLegacyBackendAddsTheLayerEnv() {
         val root = tempDir()
         val c = container(root)
-        File(root, ".local/share/lsfg-vk/Lossless.dll").apply { parentFile.mkdirs(); writeBytes(pe(dll = true)) }
+        File(root, ".local/share/lsfg-vk/Lossless.dll").apply { parentFile!!.mkdirs(); writeBytes(pe(dll = true)) }
         LsfgVkManager.dsForeverExtras(FrameGen.Snapshot(true, 2, 0.8f, true), true).forEach { (k, v) -> c.putExtra(k, v) }
         c.putExtra(LsfgVkManager.EXTRA_BACKEND, LsfgVkManager.BACKEND_LEGACY)
         val env = EnvVars("VK_LAYER_PATH=/usr/share/vulkan/implicit_layer.d")

@@ -139,7 +139,7 @@ class VoiceModelsTest {
     }
 
     @Test fun aKeptPartGoesOnAndA200StartsItOver() = withSmallPin {
-        part().apply { parentFile.mkdirs(); writeBytes(body.copyOfRange(0, 1_000_000)) }
+        part().apply { parentFile!!.mkdirs(); writeBytes(body.copyOfRange(0, 1_000_000)) }
         // the host ignores the Range: the whole file from 0, the part written over
         VoiceModels.start(dir, host { Answer(200, body) }) {}
         assertEquals(State.Ready, VoiceModels.fetch(Model.EN))
@@ -148,14 +148,14 @@ class VoiceModelsTest {
     }
 
     @Test fun http416DropsThePart() = withSmallPin {
-        part().apply { parentFile.mkdirs(); writeBytes(body.copyOfRange(0, 1_000_000)) }
+        part().apply { parentFile!!.mkdirs(); writeBytes(body.copyOfRange(0, 1_000_000)) }
         VoiceModels.start(dir, host { from -> if (from != null) throw IOException("HTTP 416") else Answer(200, body) }) {}
         assertEquals(State.Ready, VoiceModels.fetch(Model.EN))
         assertEquals(listOf(1_000_000L, null), asked)
     }
 
     @Test fun aWrongResumeDropsThePart() = withSmallPin {
-        part().apply { parentFile.mkdirs(); writeBytes(body.copyOfRange(0, 1_000_000)) }
+        part().apply { parentFile!!.mkdirs(); writeBytes(body.copyOfRange(0, 1_000_000)) }
         VoiceModels.start(dir, host { from ->
             if (from != null) Answer(206, body.copyOfRange(0, body.size), "bytes 0-${body.size - 1}/${body.size}") else Answer(200, body)
         }) {}
@@ -222,7 +222,7 @@ class VoiceModelsTest {
     }
 
     @Test fun aFileWithoutItsMarkIsCheckedAgain() = withSmallPin {
-        file().apply { parentFile.mkdirs(); writeBytes(body) }
+        file().apply { parentFile!!.mkdirs(); writeBytes(body) }
         VoiceModels.start(dir, host { error("no download") }) {}
         assertFalse(VoiceModels.ready(Model.EN))
         assertTrue(VoiceModels.verify(Model.EN))

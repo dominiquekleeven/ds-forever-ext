@@ -319,7 +319,7 @@ object Climb {
             for (h in f) if (h >= g - SEED_UNDER_YD && h - g <= Caves.STEP_UP_YD) queue.add(Triple(0.0, h.toFloat(), k))
         }
         while (queue.isNotEmpty()) {
-            val (d, z, k) = queue.poll()
+            val (d, z, k) = queue.remove()
             if (k in out) continue
             out[k] = z
             val gr = (k shr 32).toInt(); val gc = k.toInt()
@@ -655,7 +655,7 @@ object Climb {
         while (open.isNotEmpty()) {
             // asked to stop (a newer plan, the player gone): within [CANCEL_EVERY] pops
             if (cancelled != null && (++pops and (CANCEL_EVERY - 1)) == 0 && cancelled()) throw Cancelled()
-            val top = open.poll(); val u = top[1].toInt()
+            val top = open.remove(); val u = top[1].toInt()
             val ui = u % w + i0; val uj = u / w + j0
             if (top[0] - hEst(ui, uj) > dist[u] + 1e-6) continue
             val hd = hEst(ui, uj); if (hd < bestD) { bestD = hd; best = u }

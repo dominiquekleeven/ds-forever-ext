@@ -32,7 +32,7 @@ class AddonsReenableRunTest {
     @Test fun playSwitchesOursBackOnInTheFlavorFoldersWtf() {
         val ctx = RuntimeEnvironment.getApplication()
         DependencyAddons.gameRunning = { false }
-        file.parentFile.mkdirs()
+        file.parentFile!!.mkdirs()
         file.writeBytes("Questie: disabled\r\nWowCompanionSpells: disabled\r\nWowCompanion: enabled\r\n".toByteArray())
         val line = LauncherSetup.run(ctx, root)
         assertEquals("Questie: disabled\r\nWowCompanionSpells: enabled\r\nWowCompanion: enabled\r\n", String(file.readBytes()))
@@ -47,7 +47,7 @@ class AddonsReenableRunTest {
     @Test fun nothingWrittenWhileTheGameRuns() {
         val ctx = RuntimeEnvironment.getApplication()
         DependencyAddons.gameRunning = { true }
-        file.parentFile.mkdirs()
+        file.parentFile!!.mkdirs()
         file.writeBytes("WowCompanionSpells: disabled\n".toByteArray())
         val line = LauncherSetup.run(ctx, root)
         assertEquals("WowCompanionSpells: disabled\n", String(file.readBytes()))

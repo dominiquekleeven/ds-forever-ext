@@ -372,7 +372,7 @@ class SpellsOverlay(
         // b43 / b44: the form row (In combat, a character with forms; Out of combat while the game lays a form bar) on the Controller line
         val m = padMap
         val rowOn = !confirming && !party && m?.forms?.isNotEmpty() == true && (f || m.stance != null)
-        val ruleEnd = if (rowOn && m != null) formRow(c, w, box, m, b, st) - 16f else box.right - 70f
+        val ruleEnd = if (rowOn) formRow(c, w, box, m, b, st) - 16f else box.right - 70f
 
         // CONTROLLER: the device's heading, then the D-pad's four and the face buttons' four (the Cast room's own drawing of that set,
         // stand-ins until it has a layout), at 0.6; the trigger chips and the sticks under it

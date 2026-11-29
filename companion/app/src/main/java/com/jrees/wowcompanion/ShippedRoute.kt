@@ -447,7 +447,7 @@ object ShippedRoute {
             val q = PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
             dist[start] = 0.0; q.add(0.0 to start)
             while (q.isNotEmpty()) {
-                val (d, u) = q.poll()
+                val (d, u) = q.remove()
                 if (u == end) break
                 if (d > (dist[u] ?: Double.MAX_VALUE)) continue
                 for (a in adj[u] ?: continue) {
@@ -623,7 +623,7 @@ object ShippedRoute {
             q.add(0.0 to s)
             val memo = DoubleArray(n * n) { -1.0 }
             while (q.isNotEmpty()) {
-                val (d, u) = q.poll()
+                val (d, u) = q.remove()
                 if (d > dist[u]) continue
                 val ui = u % n; val uj = u / n
                 for (dj in -1..1) for (di in -1..1) {

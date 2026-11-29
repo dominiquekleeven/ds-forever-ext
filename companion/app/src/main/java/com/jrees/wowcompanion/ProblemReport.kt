@@ -154,7 +154,7 @@ object ProblemReport {
 
     fun facts(ctx: Context): Facts {
         val pkg = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
-        val app = "${pkg?.versionName ?: "?"} (${if (Build.VERSION.SDK_INT >= 28) pkg?.longVersionCode else pkg?.versionCode})"
+        val app = "${pkg?.versionName ?: "?"} (${pkg?.longVersionCode})"
         val addons = runCatching { ctx.assets.open("companion/manifest.txt").bufferedReader().use { it.readLine() } }.getOrNull() ?: "?"
         val game = runCatching {
             val row = GameFiles.buildRow(GameFiles.gameRoot(ctx))

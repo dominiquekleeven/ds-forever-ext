@@ -208,7 +208,7 @@ class HomeTopBarShotsTest {
         // the slide's frames (the page's one motion, seeked): rest -> hidden, clipped at the band's foot all the way
         @Suppress("UNCHECKED_CAST")
         val now = field(p.home, "now") as HashMap<Any, RectF>
-        val parts = (field(p.home, "views") as Map<Any, View>).keys
+        val parts = (field(p.home, "views") as Map<*, *>).keys.map { requireNotNull(it) }
         v.sliding = true
         for (k in listOf(0f, 0.5f, 1f)) {
             for (part in parts) {

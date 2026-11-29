@@ -2552,7 +2552,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                 pStroke.strokeWidth = 0.8f * k
                 shape(c, cx, cy, half * 0.36f, corner * 0.5f, circle, pStroke)
             }
-        } else if (b != null) {
+        } else {
             val usable = st == null || st.u == 1
             val mana = st != null && st.m == 1
             val filter: ColorFilter? = when {

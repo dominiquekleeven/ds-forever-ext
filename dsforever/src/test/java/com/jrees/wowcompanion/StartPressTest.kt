@@ -26,7 +26,7 @@ class StartPressTest {
         assertEquals(SetupFlow.UpdateGate.NO_VERSION, SetupFlow.updateGate(false, false, false, false, true))
         assertEquals("Getting ready to update", SetupFlow.updateGateLine(SetupFlow.UpdateGate.STOP_ART, 63))
         // every gate has words (a refusal is said, never silent)
-        for (g in G.enumConstants) assertTrue(g.name, SetupFlow.updateGateLine(g, 10).isNotEmpty())
+        for (g in G.enumConstants!!) assertTrue(g.name, SetupFlow.updateGateLine(g, 10).isNotEmpty())
     }
 
     @Test fun aPadPressShowsDownThenWaits() {

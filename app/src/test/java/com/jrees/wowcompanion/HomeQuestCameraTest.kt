@@ -21,7 +21,7 @@ import java.time.Duration
 
 /** Home's actual expanded MapView and renderer, not the WorldMapRoomView camera. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [33, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class HomeQuestCameraTest {

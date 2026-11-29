@@ -146,7 +146,7 @@ class MemDsSafePathTest {
         val dir = assetDir() ?: return                                    // (a checkout without the assets)
         val ids = ShippedCrossStore.listIds(dir.list()!!.toList())
         assertEquals(45, ids.size)
-        val open: (String) -> java.io.InputStream? = { p -> File(dir.parentFile.parentFile, p).takeIf { it.isFile }?.inputStream() }
+        val open: (String) -> java.io.InputStream? = { p -> File(dir.parentFile!!.parentFile!!, p).takeIf { it.isFile }?.inputStream() }
         val packs = ShippedCrossStore.slimPacks(ids, open) {}
         assertEquals(45, packs.size)
         val tmp = Files.createTempDirectory("slim").toFile()

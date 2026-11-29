@@ -155,7 +155,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome {
         padTarget = { k ->
             if (!shown || state?.controllerHeld != true) null
             else when (k) {
-                "PAD1" -> focus?.takeIf { f -> nav.any { it.key == f && it.act != null } }
+                "PAD1" -> focus?.takeIf { f -> nav.any { it.key == f } }
                 "PAD3" -> if (open == null) Fk.Button(0) else null
                 "PAD4" -> if (open == null) Fk.Button(1) else null
                 else -> null

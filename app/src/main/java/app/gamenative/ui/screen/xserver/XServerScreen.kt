@@ -3912,27 +3912,25 @@ private fun setupXEnvironment(
     FEXCoreManager.ensureAppConfigOverrides(context)
 
     // Log container settings before starting
-    if (container != null) {
-        Timber.i("---- Launching Container ----")
-        Timber.i("ID: ${container.id}")
-        Timber.i("Name: ${container.name}")
-        Timber.i("Screen Size: ${container.screenSize}")
-        Timber.i("Graphics Driver: ${container.graphicsDriver}")
-        Timber.i("DX Wrapper: ${container.dxWrapper} (Config: '${container.dxWrapperConfig}')")
-        Timber.i("Audio Driver: ${container.audioDriver}")
-        Timber.i("WoW64 Mode: ${container.isWoW64Mode}")
-        Timber.i("Box64 Version: ${container.box64Version}")
-        Timber.i("Box64 Preset: ${container.box64Preset}")
-        Timber.i("Box86 Version: ${container.box86Version}")
-        Timber.i("Box86 Preset: ${container.box86Preset}")
-        Timber.i("FEXCore Preset: ${container.fexCorePreset}")
-        Timber.i("CPU List: ${container.cpuList}")
-        Timber.i("CPU List WoW64: ${container.cpuListWoW64}")
-        Timber.i("Env Vars (Container Base): ${EnvVarRedaction.redact(container.envVars)}") // Log base container vars
-        Timber.i("Env Vars (Final Guest): ${EnvVarRedaction.redact(envVars)}")   // Log the actual env vars being passed
-        Timber.i("Guest Executable: ${guestProgramLauncherComponent.guestExecutable}") // Log the command
-        Timber.i("---------------------------")
-    }
+    Timber.i("---- Launching Container ----")
+    Timber.i("ID: ${container.id}")
+    Timber.i("Name: ${container.name}")
+    Timber.i("Screen Size: ${container.screenSize}")
+    Timber.i("Graphics Driver: ${container.graphicsDriver}")
+    Timber.i("DX Wrapper: ${container.dxWrapper} (Config: '${container.dxWrapperConfig}')")
+    Timber.i("Audio Driver: ${container.audioDriver}")
+    Timber.i("WoW64 Mode: ${container.isWoW64Mode}")
+    Timber.i("Box64 Version: ${container.box64Version}")
+    Timber.i("Box64 Preset: ${container.box64Preset}")
+    Timber.i("Box86 Version: ${container.box86Version}")
+    Timber.i("Box86 Preset: ${container.box86Preset}")
+    Timber.i("FEXCore Preset: ${container.fexCorePreset}")
+    Timber.i("CPU List: ${container.cpuList}")
+    Timber.i("CPU List WoW64: ${container.cpuListWoW64}")
+    Timber.i("Env Vars (Container Base): ${EnvVarRedaction.redact(container.envVars)}") // Log base container vars
+    Timber.i("Env Vars (Final Guest): ${EnvVarRedaction.redact(envVars)}")   // Log the actual env vars being passed
+    Timber.i("Guest Executable: ${guestProgramLauncherComponent.guestExecutable}") // Log the command
+    Timber.i("---------------------------")
 
     try {
         environment.startEnvironmentComponents()
@@ -4078,7 +4076,6 @@ private suspend fun setupWineSystemFiles(
     firstTimeBoot: Boolean,
     screenInfo: ScreenInfo,
     xServerState: MutableState<XServerState>,
-    // xServerViewModel: XServerViewModel,
     container: Container,
     containerManager: ContainerManager,
     // shortcut: Shortcut?,

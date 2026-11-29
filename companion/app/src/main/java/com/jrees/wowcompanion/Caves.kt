@@ -300,7 +300,7 @@ object Caves {
             val dist = DoubleArray(n) { Double.MAX_VALUE }; val prev = IntArray(n) { -1 }
             val pq = PriorityQueue<DoubleArray>(compareBy { it[0] }); dist[a] = 0.0; pq.add(doubleArrayOf(0.0, a.toDouble()))
             while (pq.isNotEmpty()) {
-                val top = pq.poll(); val u = top[1].toInt(); if (top[0] > dist[u]) continue
+                val top = pq.remove(); val u = top[1].toInt(); if (top[0] > dist[u]) continue
                 for (w in adj[u]) {
                     val d = dist[u] + if (ride(u, w)) LIFT_WAIT_YD else
                         sqrt((xs[w] - xs[u]).let { it * it } + (ys[w] - ys[u]).let { it * it } + (zs[w] - zs[u]).let { it * it })
@@ -359,7 +359,7 @@ object Caves {
             val dist = DoubleArray(size) { Double.MAX_VALUE }; val prev = IntArray(size) { -1 }
             val pq = PriorityQueue<DoubleArray>(compareBy { it[0] }); dist[a] = 0.0; pq.add(doubleArrayOf(0.0, a.toDouble()))
             while (pq.isNotEmpty()) {
-                val top = pq.poll(); val u = top[1].toInt(); if (top[0] > dist[u]) continue; if (u == b) break
+                val top = pq.remove(); val u = top[1].toInt(); if (top[0] > dist[u]) continue; if (u == b) break
                 for (w in adj[u]) {
                     val d = dist[u] + sqrt((xs[w] - xs[u]).let { it * it } + (ys[w] - ys[u]).let { it * it } + (zs[w] - zs[u]).let { it * it })
                     if (d < dist[w]) { dist[w] = d; prev[w] = u; pq.add(doubleArrayOf(d, w.toDouble())) }

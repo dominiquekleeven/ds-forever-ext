@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${ANDROID_HOME:?Android SDK is required}"
 export ANDROID_NDK="$ANDROID_HOME/ndk/27.2.12479018"
+export CMAKE="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
+test -x "$CMAKE"
 mkdir -p .deps .bootstrap
 dependency() {
     local name="$1" url="$2" revision="$3"

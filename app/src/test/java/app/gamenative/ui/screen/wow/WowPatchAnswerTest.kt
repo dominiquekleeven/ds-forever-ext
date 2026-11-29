@@ -135,7 +135,7 @@ class WowPatchAnswerTest {
             .first { File(it).isDirectory }, "WoWForeverScreen.kt").readText()
         assertTrue(source.contains("errorMessage = \"Install failed: \${e.message}\""))
         assertTrue(source.contains("e as? WowClientDownloader.PatchServerException"))
-        val loading = File(dir.parentFile.parentFile.parentFile, "java/com/jrees/wowcompanion/LoadingTopView.kt").readText()
+        val loading = File(dir.parentFile!!.parentFile!!.parentFile!!, "java/com/jrees/wowcompanion/LoadingTopView.kt").readText()
         assertTrue(loading.contains("Tr.t(it)"))
     }
 }

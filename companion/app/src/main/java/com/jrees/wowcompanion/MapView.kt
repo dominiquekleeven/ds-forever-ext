@@ -11,6 +11,13 @@ import org.json.JSONObject
 import kotlin.math.*
 
 /**
+ * The text at [key], or null when the key is missing or its value is JSON null.
+ * An empty string stays an empty string. Callers tell "given as empty" from "not given".
+ */
+internal fun JSONObject.optStringOrNull(key: String): String? =
+    if (!has(key) || isNull(key)) null else optString(key)
+
+/**
  * The bottom-screen zone map.
  *
  * This replaced a player-centred radar, for two reasons the user gave after using it:
@@ -552,7 +559,7 @@ class MapView(context: Context) : View(context) {
                 // The model key is NOT always the fileDataID. A city ships as one WMO holding
                 // every interior in it, split here into per-building models keyed "<fid>_<n>"
                 // that all share the one placement.
-                val key = p.optString("m", null) ?: p.get("fid").toString()
+                val key = p.optStringOrNull("m") ?: p.get("fid").toString()
                 val m = models.optJSONObject(key) ?: continue
                 val l2w = p.getJSONArray("l2w")
                 val lv = ArrayList<Level>()
@@ -562,7 +569,7 @@ class MapView(context: Context) : View(context) {
                     lv.add(Level(o.optDouble("z0").toFloat(), o.optDouble("z1").toFloat(),
                         o.optDouble("zlo", o.optDouble("z0")).toFloat(),
                         o.optDouble("zhi", o.optDouble("z0")).toFloat(),
-                        o.getString("img"), if (o.isNull("outline")) null else o.optString("outline", null),
+                        o.getString("img"), o.optStringOrNull("outline"),
                         o.getDouble("lxmin"), o.getDouble("lxmax"),
                         o.getDouble("lymin"), o.getDouble("lymax"),
                         o.optInt("w", 0), o.optInt("h", 0), parseZones(o.optJSONArray("zones"))))
@@ -2008,7 +2015,7 @@ class MapView(context: Context) : View(context) {
      */
     private fun adoptRect(m: JSONObject) {
         val fromClient = PoiStore.Rect.fromJson(m.optJSONObject("rect"))
-        val r = fromClient ?: PoiStore.fallbackRect(context, m.optString("zone", null))
+        val r = fromClient ?: PoiStore.fallbackRect(context, m.optStringOrNull("zone"))
         val changed = r?.continent != rect?.continent ||
                 r?.top != rect?.top || r?.left != rect?.left
         rect = r
@@ -2345,11 +2352,10 @@ class MapView(context: Context) : View(context) {
     }
 
     fun update(m: JSONObject?, ageMs: Long) {
-        if (m == null) spfRoute.clear()
         map = m; staleMs = ageMs
         m?.let { noteMapChange(it.optInt("mapID", 0)) }
         m?.let { if (it.has("mpo") && it.optInt("mpo") != probeWanted) askProbeOptions(force = false) }   // Map.lua mp3: sparkles taken
-        addTrail(m?.optString("tr", null), -1L,  // the view is handed the map object itself
+        addTrail(m?.optStringOrNull("tr"), -1L,  // the view is handed the map object itself
                  m?.optInt("mapID", Int.MIN_VALUE) ?: Int.MIN_VALUE)
         if (m != null) { adoptRect(m); recomputeSeed() }
         deriveMarkers(m)
@@ -2400,7 +2406,7 @@ class MapView(context: Context) : View(context) {
                 QuestTrace.saveIfDue()
             }
         }
-        addTrail(pos.optString("tr", null), gameMs, m.optInt("mapID", Int.MIN_VALUE))
+        addTrail(pos.optStringOrNull("tr"), gameMs, m.optInt("mapID", Int.MIN_VALUE))
         noteIndoor(m)
         trackFromMap(m)
         maybeRecentre(m.optDouble("x", Double.NaN), m.optDouble("y", Double.NaN))
@@ -2461,7 +2467,7 @@ class MapView(context: Context) : View(context) {
         val mapId = m.optInt("mapID", Int.MIN_VALUE)
         if (s != null && !s.optBoolean("go") && s.optString("t") == "Creature") seeSoft(s, m, mapId)
         val icon = if (s != null && s.optBoolean("go") && s.optBoolean("r"))
-            softIcon(s.optString("k", null)) else -1
+            softIcon(s.optStringOrNull("k")) else -1
         if (s == null || icon < 0) {
             soft?.let { if (it.goneAt == 0L) it.goneAt = now }
             postInvalidate()
@@ -2879,7 +2885,7 @@ class MapView(context: Context) : View(context) {
     private fun rideWays(mapId: Int, r: PoiStore.Rect, spots: List<DoubleArray>): List<CityExits.Way> =
         TransportRoutes.hops(rides(), r.continent, spots).filter { it.tailYd.isNaN() == spots.isEmpty() }.filter { h ->
             // the hostile-town rule (b-route-faction, the user's pick): never a ride from or to a town hostile to this character
-            var bad = h.ride.hostileDock(TransportRoutes.factionOf(map?.optString("fac", null)))
+            var bad = h.ride.hostileDock(TransportRoutes.factionOf(map?.optStringOrNull("fac")))
             // ... unless this character has taken it: a learned ride from this map starting at its near dock and landing at its far one
             if (bad != 0 && (exitLearner()?.of(mapId) ?: emptyList()).any { e -> e.transport && !e.toWx.isNaN() &&
                     hypot(e.wx - h.ride.a[0], e.wy - h.ride.a[1]) <= TAKEN_YD && hypot(e.toWx - h.ride.b[0], e.toWy - h.ride.b[1]) <= TAKEN_YD })
@@ -2968,7 +2974,7 @@ class MapView(context: Context) : View(context) {
         }
         // the game's boats and zeppelins on this continent (b-travel-layer), never from or to a hostile town (b-route-faction)
         val zid = zoneIdAt
-        val mine = TransportRoutes.factionOf(map?.optString("fac", null))
+        val mine = TransportRoutes.factionOf(map?.optStringOrNull("fac"))
         // (each ride back too, but on a round of three stops or more: it runs one way - TransportRoutes.legs)
         if (zid != null) { val all = rides(); for (r0 in all) for (rd in TransportRoutes.legs(r0, all)) {
             if (rd.ca != cont || rd.cb != cont || rd.hostileDock(mine) != 0) continue
@@ -3033,7 +3039,7 @@ class MapView(context: Context) : View(context) {
     private fun shippedChainRoute(q: Int, mapId: Int, r: PoiStore.Rect, m: JSONObject, goalW: DoubleArray): CursorRoute.Route? {
         ShippedCrossStore.init(context)
         if (!ShippedCrossStore.ready || mapId !in ShippedCrossStore.maps || goalW.size < 3) return null
-        val mine = TransportRoutes.factionOf(m.optString("fac", null))
+        val mine = TransportRoutes.factionOf(m.optStringOrNull("fac"))
         if (mine == 0) return null
         val pwx = m.optDouble("wx", Double.NaN); val pwy = m.optDouble("wy", Double.NaN)
         if (pwx.isNaN() || pwy.isNaN()) return null
@@ -3115,7 +3121,7 @@ class MapView(context: Context) : View(context) {
         val have = xzRoutes[q]
         if (have?.key != key && xzPending.add(q)) {
             val plv = questsPlv ?: 0
-            val mine = TransportRoutes.factionOf(m.optString("fac", null))
+            val mine = TransportRoutes.factionOf(m.optStringOrNull("fac"))
             val wo = worldOf; val za = zoneAt
             RouteWork.run(run@{
                 val x0 = minOf(pwx, gx) - CrossZone.MARGIN; val x1 = maxOf(pwx, gx) + CrossZone.MARGIN
@@ -4595,8 +4601,6 @@ class MapView(context: Context) : View(context) {
     // (PolestarNav, Map.lua's row "pnav") and hands its route back here; the line follows Polestar's walking route for the focused
     // quest while one is live, else the app's own (and the map says why)
     val polestar = PolestarNav()
-    val spfRoute = SpfRoute()
-    private val spfPaint = SpfRoutePaint()
     /** the zone spots of a quest ([map, x, y, continent, wx, wy] each): the Map room's kept mapquests */
     var zoneSpots: ((Int) -> List<DoubleArray>)? = null
 
@@ -4668,7 +4672,7 @@ class MapView(context: Context) : View(context) {
         DangerStore.check(context) { dGridKey = ""; dangerLegs.clear(); invalidate() }
         val plv = questsPlv ?: return null
         val mapId = m.optInt("mapID", 0)
-        val mine = TransportRoutes.factionOf(m.optString("fac", null))
+        val mine = TransportRoutes.factionOf(m.optStringOrNull("fac"))
         // the ground (b-route-terrain): the zone's slope grid from the harvest, and the cells this player has walked. NEVER read or built
         // here (test56's ANRs): the files load and the grid builds on the route thread (RouteWork); this draws the last one finished
         val tg = Terrain.of(mapId)                                  // in memory, or null (asked for on the route thread)
@@ -4859,7 +4863,7 @@ class MapView(context: Context) : View(context) {
         val px = m.optDouble("x", Double.NaN); val py = m.optDouble("y", Double.NaN)
         if (px.isNaN() || py.isNaN() || mapId == 0) return v2Off("no position yet")
         val plv = questsPlv ?: return v2Off("no character level yet (the quests document)")
-        val mine = TransportRoutes.factionOf(m.optString("fac", null))
+        val mine = TransportRoutes.factionOf(m.optStringOrNull("fac"))
         SafePathV2.init(context)
         val ax = r.width; val ay = r.height
         fun world(x: Double, y: Double) = doubleArrayOf(r.top - y * ay, r.left - x * ax)
@@ -4985,7 +4989,7 @@ class MapView(context: Context) : View(context) {
         if (px.isNaN() || py.isNaN() || mapId == 0) return null
         ShippedNets.init(context)
         if (!shipListen) { shipListen = true; ShippedNets.files.onLoaded { invalidate() } }   // a zone's network read: plan on it
-        val mine = TransportRoutes.factionOf(m.optString("fac", null))
+        val mine = TransportRoutes.factionOf(m.optStringOrNull("fac"))
         val got = ShippedNets.section(mapId, mine)
             ?: return if (ShippedNets.none(mapId)) shipOff(q, "no shipped network for map $mapId") else Shipped(null)   // loading: straight meanwhile
         if (route.x !in 0.0..1.0 || route.y !in 0.0..1.0) return shipOff(q, "the goal is off map $mapId")
@@ -7774,20 +7778,7 @@ class MapView(context: Context) : View(context) {
         // map module instead of our arrow and dots"): its golden path as it draws it on the minimap, then on to its target; the module
         // and Home's small map; our line, dots and rim arrow give way to it
         goldenShown = false
-        val spfNow = android.os.SystemClock.elapsedRealtime()
-        val spfCont = map?.optInt("cont", -1) ?: -1
-        val spfOn = spfRoute.current(spfNow, spfCont) != null
-        if (spfOn && !morphOn) {
-            val r = rect
-            val walk = spfRoute.live(spfNow, map?.optDouble("wx", Double.NaN) ?: Double.NaN,
-                map?.optDouble("wy", Double.NaN) ?: Double.NaN, spfCont)
-            if (r != null && r.valid && walk != null && r.continent == walk.continent) {
-                val field = RectF(left, top + (if (compact) compactTop() else 0f), left + fw,
-                    top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f))
-                spfPaint.draw(c, walk, field, spfNow) { wx, wy -> floatArrayOf(sx(r.nx(wy)), sy(r.ny(wx))) }
-            }
-        }
-        if (!spfOn && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "questtrail") {
+        if (!morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "questtrail") {
             val nb = top + (if (compact) compactTop() else 0f)
             val fb = top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f)
             val save = c.save()
@@ -7798,11 +7789,11 @@ class MapView(context: Context) : View(context) {
             if (!goldenShown && target != null) drawQtTarget(c, sx(px), sy(py), sx(target.x), sy(target.y))
             c.restoreToCount(save)
         }
-        val route = if (!spfOn && !compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN()) cursorRoute() else null
+        val route = if (!compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN()) cursorRoute() else null
         // Polestar's own walking route for the focused quest, when it is the router and has one (b-route-polestar)
         val poleOn = Settings.questTracking == "polestar"
         val qtOn = Settings.questTracking == "questtrail"
-        if (spfOn || goldenShown) {
+        if (goldenShown) {
             pathFor = 0
         } else if (qtOn) {
             // QuestTrail mode (the user, test58: "instead of just showing the trail line"): never our dots, flags or words; its target
@@ -7880,7 +7871,7 @@ class MapView(context: Context) : View(context) {
         } else pathFor = 0
         // ---- HOME'S SMALL MAP: the focused quest's checkpoints too (test48: "I cannot see the checkpoint flags when the map module
         // is not full screen") - the flags, the stretch to the next one, faint dots past it; no words (the arrow and the module say them)
-        if (!spfOn && compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && focusQid > 0 && Settings.questTracking == "safepath" &&
+        if (compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && focusQid > 0 && Settings.questTracking == "safepath" &&
             !arrivedInFocusArea()) {
             routeFor(focusQid)?.let { r0 ->
                 val leg = dangerLeg(focusQid, r0)
@@ -7917,7 +7908,7 @@ class MapView(context: Context) : View(context) {
         // ---- HOME'S SMALL MAP, POLESTAR (the user, 2026-11-11: "the polestar option in quest tracking in home should also show the path
         // on the bottom map sort of like safe path does"): Polestar's own walking path, its gold dots, in the small field as SafePath's
         // checkpoints are above
-        if (!spfOn && compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "polestar") {
+        if (compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "polestar") {
             val nb = top + compactTop()
             val save = c.save()
             c.clipRect(left, nb, left + fw, top + fh)
@@ -7926,7 +7917,7 @@ class MapView(context: Context) : View(context) {
         }
         // ---- THE CORPSE RUN's way (CorpseRoute): while a ghost, the leg's checkpoint flags, the stretch to the next one and faint dots
         // past it (the quest line's look), on the full map and Home's small one; the red rim arrow leads to its next checkpoint
-        if (!spfOn && !morphOn && !px.isNaN() && !py.isNaN()) corpseLeg()?.takeIf { corpseRun.bent }?.let { leg ->
+        if (!morphOn && !px.isNaN() && !py.isNaN()) corpseLeg()?.takeIf { corpseRun.bent }?.let { leg ->
             val nb = top + (if (compact) compactTop() else 0f)
             val fb = top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f)
             val save = c.save()
@@ -8188,7 +8179,7 @@ class MapView(context: Context) : View(context) {
         // test60: inside the focused quest's area the arrow goes (arrived); the corpse's stays
         // gp1: the guard's flag's arrow has its own arrival (guardTarget) and shows in QuestTrail mode too (it is no quest's)
         val toGuard = !toCorpse && guardArrow
-        if (!spfOn && !rimTX.isNaN() && !px.isNaN() && !py.isNaN() && !(Settings.questTracking == "questtrail" && !toCorpse && !toGuard) &&
+        if (!rimTX.isNaN() && !px.isNaN() && !py.isNaN() && !(Settings.questTracking == "questtrail" && !toCorpse && !toGuard) &&
             (toCorpse || toGuard || !arrivedInFocusArea())) {
             val tx = sx(bend?.get(0) ?: rimTX); val ty = sy(bend?.get(1) ?: rimTY)
             val inset = RIM_R + 6f

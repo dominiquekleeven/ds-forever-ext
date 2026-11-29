@@ -23,7 +23,7 @@ class AppTidyTest {
     private fun rules(art: Boolean = false) = AppTidy.rules(docs, sd, files, ext, art)
 
     private fun file(f: File, at: Long, bytes: Int = 10): File {
-        f.parentFile.mkdirs(); f.writeBytes(ByteArray(bytes)); f.setLastModified(at); return f
+        f.parentFile!!.mkdirs(); f.writeBytes(ByteArray(bytes)); f.setLastModified(at); return f
     }
     private fun launcher(ms: Long): File {
         val d = File(sd, "WowCompanion/setup/launcher-$ms")

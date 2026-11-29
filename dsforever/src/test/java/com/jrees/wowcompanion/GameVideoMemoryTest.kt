@@ -16,7 +16,7 @@ class GameVideoMemoryTest {
     private val G = GameVideoMemory
     private val src = listOf("../companion/app/src/main/java/com/jrees/wowcompanion", "companion/app/src/main/java/com/jrees/wowcompanion")
         .map { File(it) }.first { it.isDirectory }
-    private val repo = src.parentFile.parentFile.parentFile.parentFile.parentFile.parentFile.parentFile.parentFile
+    private val repo = src.parentFile!!.parentFile!!.parentFile!!.parentFile!!.parentFile!!.parentFile!!.parentFile!!.parentFile!!
     private val screen get() = File(repo, "app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt").readText()
 
     // ------------------------------------------------------------------ G1 the cap
@@ -148,14 +148,14 @@ class GameVideoMemoryTest {
     @Test fun onATwelveGigabyteThorTheOriginalsComeBackOffAndByReset() {
         val us = mapOf("Branch" to "us")
         val root = Files.createTempDirectory("lowmem12").toFile()
-        val wtf = File(root, "${WowProduct.LAUNCH.flavorDir}/WTF/Config.wtf").apply { parentFile.mkdirs() }
+        val wtf = File(root, "${WowProduct.LAUNCH.flavorDir}/WTF/Config.wtf").apply { parentFile!!.mkdirs() }
         wtf.writeText("SET portal \"us\"\nSET graphicsViewDistance \"7\"\nSET particleDensity \"80\"\nSET graphicsShadowQuality \"3\"\n")
         fun conf() = wtf.readLines().mapNotNull { l -> l.removePrefix("SET ").split(" ", limit = 2).takeIf { it.size == 2 } }.associate { it[0] to it[1] }
         val cuts = DeviceTier.lowMemCuts(11_265L)
         GameConfigWtf.ensure(root, WowProduct.LAUNCH, us, lowMemory = true, lowMemory8 = cuts)
         assertEquals("\"1\"", conf()["graphicsViewDistance"]); assertEquals("\"10\"", conf()["particleDensity"])
         // Reset settings: exactly the recorded values back
-        assertTrue(GameConfigWtf.restoreOriginals(wtf.parentFile).contains("graphicsViewDistance"))
+        assertTrue(GameConfigWtf.restoreOriginals(wtf.parentFile!!).contains("graphicsViewDistance"))
         assertEquals("\"7\"", conf()["graphicsViewDistance"]); assertEquals("\"80\"", conf()["particleDensity"])
         assertEquals("\"3\"", conf()["graphicsShadowQuality"])
         // on again, then off: back once more

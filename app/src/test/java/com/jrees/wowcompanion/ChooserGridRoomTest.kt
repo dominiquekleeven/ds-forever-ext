@@ -85,8 +85,9 @@ class ChooserGridRoomTest {
         val ch = page.chooserTab()!!
         val book = SpellsModel.parse(JSONObject(ChooserGridShotsTest.BOOK))!!
         val lay = m.invoke(page, map, book, ch, w.toFloat(), h.toFloat())!!
-        fun <T> f(n: String) = lay.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(lay) as T
-        val view: RectF = f("view"); val boxes: List<ChooserGrid.Box> = f("boxes")
+        fun f(n: String): Any? = lay.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(lay)
+        val view = f("view") as RectF
+        val boxes = (f("boxes") as List<*>).map { it as ChooserGrid.Box }
         val b = boxes[i]
         return RectF(view.left + b.left, view.top + b.top, view.left + b.right, view.top + b.bottom)
     }

@@ -47,7 +47,7 @@ class NavigationStartupTest {
         start()
     }
 
-    private fun marker(file: File, text: String): File = file.apply { parentFile.mkdirs(); writeText(text) }
+    private fun marker(file: File, text: String): File = file.apply { parentFile!!.mkdirs(); writeText(text) }
 
     @Test fun noManagedSpfOrNewNavigationDefaultAndOptOutsPersist() {
         choices["questie.replacement1122"] = true

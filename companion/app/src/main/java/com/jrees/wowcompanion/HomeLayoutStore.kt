@@ -130,6 +130,7 @@ object HomeLayoutStore {
      * opened on, the draft as last saved) into the key's frame - the character's REAL record with only that record's own changes from
      * the pending base laid on (the default's values never land on the fields the character has its own for)
      */
+    @kotlin.ConsistentCopyVisibility
     data class Late internal constructor(val key: String, internal val real: HomeLayout, internal val base: HomeLayout) {
         fun on(x: HomeLayout): HomeLayout = layOn(real, base, x)
     }
@@ -237,7 +238,7 @@ object HomeLayoutStore {
         val carryBase = heldBase
         if (pend && held != null) {                                 // still held: now for this name (a no-character edit adopted)
             pendingEdit = held; pendingBase = heldBase; heldName = n
-            if (p != null && n != null) heldKeep(p, n, heldBase ?: held!!, held!!)
+            if (p != null) heldKeep(p, n, heldBase ?: held!!, held!!)
         } else { pendingEdit = null; pendingBase = null; heldName = null }
         who = k; pending = pend; pendingName = if (pend) n else null
         carried = null                                                  // 1518: only the carry of THIS change of character counts

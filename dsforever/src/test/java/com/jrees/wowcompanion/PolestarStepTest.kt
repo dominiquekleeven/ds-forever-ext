@@ -25,7 +25,7 @@ class PolestarStepTest {
         assertEquals("Train at Kandris", st.title); assertEquals("Talk to Kandris Dreamseeker", st.words); assertEquals(77, st.quest)
         // the light blue row is in the list
         val g = MapList.groups(listOf(MapList.Entry(10, "A", 5, false)), 5, emptyList(), emptyList())
-        val items = MapList.items(true, listOf(77), g, polestar = st != null) { false }
+        val items = MapList.items(true, listOf(77), g, polestar = true) { false }
         assertEquals(listOf(MapList.Item.Me, MapList.Item.Polestar, MapList.Item.Tracked(77)), items.take(3))
         // the game's focus still follows the step's quest
         val s = PolestarFocusSync()

@@ -467,7 +467,7 @@ object SafePath {
                 for (e in edges) { val w = e.cells.size * CELL_YD; adj.getOrPut(e.a) { ArrayList() }.add(e.b to w); adj.getOrPut(e.b) { ArrayList() }.add(e.a to w) }
                 val dist = HashMap<Int, Double>(); val pq = java.util.PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
                 dist[from] = 0.0; pq.add(0.0 to from)
-                while (pq.isNotEmpty()) { val (d0, u) = pq.poll(); if (d0 > (dist[u] ?: Double.MAX_VALUE)) continue
+                while (pq.isNotEmpty()) { val (d0, u) = pq.remove(); if (d0 > (dist[u] ?: Double.MAX_VALUE)) continue
                     for ((v, w) in adj[u] ?: continue) { val nd = d0 + w; if (nd < (dist[v] ?: Double.MAX_VALUE)) { dist[v] = nd; pq.add(nd to v) } } }
                 return dist
             }
@@ -545,7 +545,7 @@ object SafePath {
             for (s in starts) { dist[s] = 0f; walked[s] = 0.0; q.add(0f to s) }
             val startSet = starts.toHashSet()
             while (q.isNotEmpty()) {
-                val (d, k) = q.poll()
+                val (d, k) = q.remove()
                 if (d > (dist[k] ?: Float.MAX_VALUE)) continue
                 if (k !in startSet && goal(k)) {
                     val path = arrayListOf(k); var c = k
@@ -1474,7 +1474,7 @@ object SafePath {
         val q = java.util.PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
         dist[start] = 0.0; q.add(0.0 to start)
         while (q.isNotEmpty()) {
-            val (d, k) = q.poll()
+            val (d, k) = q.remove()
             if (k == goal) break
             if (d > (dist[k] ?: Double.MAX_VALUE)) continue
             for ((o, c) in adj[k] ?: continue) {
@@ -1647,7 +1647,7 @@ object SafePath {
         val q = PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
         dist[node] = 0.0; bad[node] = 0.0; q.add(0.0 to node)
         while (q.isNotEmpty()) {
-            val (d, k) = q.poll()
+            val (d, k) = q.remove()
             if (d > (dist[k] ?: Double.MAX_VALUE)) continue
             val n = byId[k]!!
             val far = hypot(n.wx - start.wx, n.wy - start.wy) >= LINK_FROM_YD
@@ -1830,7 +1830,7 @@ object SafePath {
             val d = IntArray(n) { Int.MAX_VALUE }; val dq = java.util.ArrayDeque<Int>()
             for (q in 0 until n) if (piece[q] >= 0 && piece[q] in big) { d[q] = 0; dq.add(q) }
             while (dq.isNotEmpty()) {
-                val q = dq.pollFirst()
+                val q = dq.removeFirst()
                 for (dj in -1..1) for (di in -1..1) { if (di == 0 && dj == 0) continue
                     val v = next(q, di, dj); if (v < 0) continue
                     val w = if (zoneOf[v] == own) 0 else 1

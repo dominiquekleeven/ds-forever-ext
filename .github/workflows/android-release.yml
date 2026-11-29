@@ -18,17 +18,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Check parallel release gates
         run: python3 tools/test_ci_workflow.py
       - name: Check bundled addon manifest before building
         run: python3 -c 'from pathlib import Path; from tools.build_release import verify_addon_manifest; verify_addon_manifest(Path("companion"))'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-      - uses: actions/setup-python@v5
+          problem-matcher: true
+      - uses: gradle/actions/setup-gradle@v5.0.2
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.13.3'
       - name: Install pinned Android toolchain
@@ -39,10 +40,10 @@ jobs:
         env:
           TRADE_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots
           ADDON_TILES_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots
-          BOTTOM_ROUTE_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots
           PERFORMANCE_HUD_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots
           AH_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots
           GATHER_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots
+          BOOT_SPLASH_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots
         run: |
           bash gradlew --no-daemon --no-configuration-cache --max-workers=1 \
             --init-script tools/test-resources.gradle \
@@ -52,14 +53,14 @@ jobs:
             --tests '*GameFpsTest' --tests '*FpsCounterTest' --tests '*PerformanceTilesRoomTest' \
             --tests '*GpuDriverMenuUiTest' --tests '*WowGpuDriverControllerTest' --tests '*StartMenuShotsTest' \
             --tests '*AddonTilesRoomTest' \
-            --tests '*BottomRouteShotsTest' \
             --tests '*KeyboardRepeatShiftTest' --tests '*XInputQueueTest' --tests '*XInputHoldTest' --tests '*XInputWiringTest' \
             --tests '*GameSessionServiceTest' --tests '*WowLaunchSwitchTest' --tests '*FirstRunArtTest' \
             --tests '*CrashStateLineTest' --tests '*WowCdnStreamTest' --tests '*HomeMapControlsShotsTest' \
             --tests '*FrameGen*Test' --tests '*FrameLimitTest' --tests '*PerformanceHudViewTest' \
             --tests '*QuestieMapMarkersTest' --tests '*HomeQuestCameraTest' --tests '*WowPatchAnswerTest' --tests '*RendererFreezeLocksTest' \
             --tests '*HomeViewsReleasedTest' --tests '*AhSellRefusedShotsTest' --tests '*ProfessionsGatherShotsTest' \
-            --tests '*ArtStartupTest'
+            --tests '*ArtStartupTest' --tests '*BootingSplashViewTest' --tests '*ProblemReportTest' \
+            --tests '*ChooserGridRoomTest' --tests '*WaterDepthTest'
       - name: Test Questie replacement and Ext update channel
         if: ${{ !cancelled() }}
         env:
@@ -85,7 +86,7 @@ jobs:
             --tests '*ImportedAddonsTest' --tests '*PcAddonsWantTest' --tests '*SettingsTabsTest' \
             --tests '*PerformanceTileModelTest' --tests '*GpuDriverMenuTest' \
             --tests '*QuestieStartupTest' --tests '*DependencyQuestieTest' --tests '*AddonBackupsTest' \
-            --tests '*NavigationStartupTest' --tests '*SpfRouteTest' \
+            --tests '*NavigationStartupTest' \
             --tests '*NativeMenuOwnershipTest' --tests '*LogoutSavedVariablesTest' \
             --tests '*HomeFocusCheckTest' --tests '*MapListTest' \
             --tests '*HomeLayoutRulesTest' --tests '*HomeLayoutStoreTest' --tests '*HomeEditModelTest' \
@@ -95,7 +96,7 @@ jobs:
             --tests '*ResetPlanTest' --tests '*ResetFlowTest' --tests '*AuctionBuyCellTest' --tests '*AuctionTooltipTest' \
             --tests '*WeaklyTest' --tests '*HomeListenerWiringTest' --tests '*HomeEditWiringTest' \
             --tests '*AhSellGridTest' --tests '*TrTest' --tests '*LtRtStanceBarTest' --tests '*ProfessionsGatherTest' \
-            --tests '*ArtStopAtPlayTest' --tests '*PlayGateTest'
+            --tests '*ArtStopAtPlayTest' --tests '*PlayGateTest' --tests '*OptStringOrNullTest'
       - name: Test bundled Lua and add-on manifest
         if: ${{ !cancelled() }}
         env:
@@ -125,13 +126,13 @@ jobs:
           for test in test_controller_situations test_chooser_grid test_realm_key test_roombar_mirror test_combat_top_flag test_pad_order test_map_stale_pend test_aura_container; do
             "$RUNNER_TEMP/lua-tests/bin/python" -B "tools/$test.py"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: menu-ui-screenshots
           path: ${{ runner.temp }}/ds-ext-menu-shots/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: test-reports
@@ -146,15 +147,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Check bundled addon manifest before building
         run: python3 -c 'from pathlib import Path; from tools.build_release import verify_addon_manifest; verify_addon_manifest(Path("companion"))'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-      - uses: actions/setup-python@v5
+          problem-matcher: true
+      - uses: gradle/actions/setup-gradle@v5.0.2
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.13.3'
       - name: Install pinned Android toolchain
@@ -182,7 +184,7 @@ jobs:
             -Pkotlin.compiler.execution.strategy=in-process :app:assembleModernRelease
       - name: Verify and package release
         run: python3 tools/ci_package.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: ds-forever-ext-apk
           path: dist/
@@ -197,8 +199,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: ds-forever-ext-apk
           path: dist

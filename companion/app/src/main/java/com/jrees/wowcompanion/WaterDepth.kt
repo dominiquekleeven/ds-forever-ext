@@ -733,17 +733,15 @@ object WaterDepth {
         // the world's edge (review 3): three Kalimdor ADTs end in a strip of flat ground ((75, 72, 46), 28 yd) along their side that faces
         // no ADT - a straight line in the open sea. Land within EDGE_BAND_YD of such a side that the field has as sea is water, repainted
         // whole (a real coast there is the field's land: kept)
-        if (field != null) {
-            val band = EDGE_BAND_YD / ADT_YD
-            for (i in 0 until n) {
-                if (m[i] > 0f) continue
-                val px = ax(i); val py = ay(i)
-                val col = kotlin.math.floor(px).toInt(); val row = kotlin.math.floor(py).toInt()
-                val fx = px - col; val fy = py - row
-                val nearSide = (fx < band && !TerrainOverview.hasAdt(cont, col - 1, row)) || (fx > 1 - band && !TerrainOverview.hasAdt(cont, col + 1, row)) ||
-                    (fy < band && !TerrainOverview.hasAdt(cont, col, row - 1)) || (fy > 1 - band && !TerrainOverview.hasAdt(cont, col, row + 1))
-                if (nearSide && field.yd(px, py) > EDGE_SEA_YD) { m[i] = 1f; tea[i] = -1f }
-            }
+        val band = EDGE_BAND_YD / ADT_YD
+        for (i in 0 until n) {
+            if (m[i] > 0f) continue
+            val px = ax(i); val py = ay(i)
+            val col = kotlin.math.floor(px).toInt(); val row = kotlin.math.floor(py).toInt()
+            val fx = px - col; val fy = py - row
+            val nearSide = (fx < band && !TerrainOverview.hasAdt(cont, col - 1, row)) || (fx > 1 - band && !TerrainOverview.hasAdt(cont, col + 1, row)) ||
+                (fy < band && !TerrainOverview.hasAdt(cont, col, row - 1)) || (fy > 1 - band && !TerrainOverview.hasAdt(cont, col, row + 1))
+            if (nearSide && field.yd(px, py) > EDGE_SEA_YD) { m[i] = 1f; tea[i] = -1f }
         }
         // the gate's reach: 1 on the water cells, fading to 0 over GATE_YD into the land, so a coast's pixels next to the water are read
         // one by one (Kalimdor's black-green fringe edge) and the repaint ends softly, not on a cell's edge (review 3); deeper in the

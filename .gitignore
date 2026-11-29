@@ -81,7 +81,8 @@ WowB-ARM64/
 *.exe
 
 # Agent guidance (private)
-docs/
+docs/*
+!docs/WARNING_REVIEW_EXT.md
 
 # Release bootstrap outputs and companion native builds
 .deps/

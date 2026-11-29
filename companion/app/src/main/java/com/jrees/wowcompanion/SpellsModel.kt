@@ -182,7 +182,7 @@ object SpellsModel {
     fun bindLogLine(msg: JSONObject, app: AppTrig): String {
         val p = msg.optJSONObject("pad")
         val pr = msg.optJSONObject("probe")
-        fun o(j: JSONObject?, k: String): String = if (j != null && j.has(k) && !j.isNull(k)) j.opt(k).toString() else "-"
+        fun o(j: JSONObject?, k: String): String = if (j != null && j.has(k) && !j.isNull(k)) j.optString(k) else "-"
         fun recent(a: Long?) = a != null && a <= APP_TRIG_WINDOW_MS
         val appLt = recent(app.ltAgoMs); val appRt = recent(app.rtAgoMs)
         val appSet = when { appLt && appRt -> 4; appRt -> 3; appLt -> 2; else -> 1 }

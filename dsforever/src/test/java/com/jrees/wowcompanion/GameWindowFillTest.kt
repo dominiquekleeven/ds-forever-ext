@@ -17,7 +17,7 @@ class GameWindowFillTest {
     private fun conf(root: File) = File(wtfDir(root), "Config.wtf").readLines()
         .filter { it.startsWith("SET ") }.associate { l -> l.removePrefix("SET ").split(" ", limit = 2).let { it[0] to it[1] } }
     private fun folder(vararg lines: String): File = Files.createTempDirectory("cfgonce").toFile().also { root ->
-        File(wtfDir(root), "Config.wtf").apply { parentFile.mkdirs() }.writeText(lines.joinToString("\n") + "\n")
+        File(wtfDir(root), "Config.wtf").apply { parentFile!!.mkdirs() }.writeText(lines.joinToString("\n") + "\n")
     }
     /** the player's own pick in the game's options (the game rewrites the line) */
     private fun pick(root: File, key: String, value: String) {

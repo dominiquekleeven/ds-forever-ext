@@ -15,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -117,6 +118,8 @@ class HomeMapControlsShotsTest {
 
     private class Rig(val home: HomeView, val map: MapView, val room: WorldMapRoomView)
     private val rigs = ArrayList<Rig>()
+    private var frameBitmap: Bitmap? = null
+    private var frameCanvas: Canvas? = null
 
     /** every rig lets its sticks go (PadHub is one for the whole run: a left-over subscriber would drive the next test's frames) */
     @org.junit.After fun tearDown() {
@@ -124,6 +127,10 @@ class HomeMapControlsShotsTest {
         rigs.clear()
         feed(0, 0f, 0f); feed(1, 0f, 0f)
         ShadowLooper.idleMainLooper()
+        frameCanvas?.setBitmap(null)
+        frameBitmap?.recycle()
+        frameCanvas = null
+        frameBitmap = null
         // the choreographer is one for the whole run: as it was, for the next class (DialogViewRollsTest counted on its frames)
         org.robolectric.shadows.ShadowChoreographer.setPaused(false)
         frameDelayWas?.let { org.robolectric.shadows.ShadowChoreographer.setFrameDelay(it) }
@@ -218,10 +225,22 @@ class HomeMapControlsShotsTest {
     }
 
     private fun draw(home: HomeView): Bitmap {
-        val bm = Bitmap.createBitmap(W, 1080, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bm); c.drawColor(Theme.ink)
+        // Simulated stick input draws hundreds of frames. Keep one native surface per test.
+        val bm = frameBitmap ?: Bitmap.createBitmap(W, 1080, Bitmap.Config.ARGB_8888).also {
+            frameBitmap = it
+            frameCanvas = Canvas(it)
+        }
+        val c = requireNotNull(frameCanvas)
+        c.drawColor(Theme.ink)
         home.draw(c)
         return bm
+    }
+
+    @Test fun repeatedFramesReuseTheScratchBitmap() {
+        val r = rig()
+        val first = draw(r.home)
+        repeat(3) { assertSame(first, draw(r.home)) }
+        assertFalse(first.isRecycled)
     }
 
     private fun shot(r: Rig, name: String) {

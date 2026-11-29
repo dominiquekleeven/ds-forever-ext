@@ -18,7 +18,7 @@ import java.nio.file.Files
 class LowMemCutsTest {
     private val src = listOf("../companion/app/src/main/java/com/jrees/wowcompanion", "companion/app/src/main/java/com/jrees/wowcompanion")
         .map { File(it) }.first { it.isDirectory }
-    private val repo = src.parentFile.parentFile.parentFile.parentFile.parentFile.parentFile.parentFile.parentFile
+    private val repo = src.parentFile!!.parentFile!!.parentFile!!.parentFile!!.parentFile!!.parentFile!!.parentFile!!.parentFile!!
     private fun text(name: String) = File(src, name).readText()
 
     @After fun reset() {

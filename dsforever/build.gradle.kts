@@ -23,7 +23,7 @@ android {
     namespace = "com.jrees.wowcompanion"
     compileSdk = 36
     defaultConfig {
-        minSdk = 29
+        minSdk = 33
         buildConfigField("boolean", "SHARE", "false")
         // the problem report's receiver (tools/report-worker/README.md): "" = save + the browser's pre-filled issue, as before.
         // No secret: the key ships in the APK and only keeps casual traffic out of the receiver

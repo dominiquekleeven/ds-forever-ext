@@ -150,7 +150,7 @@ class DangerGrid(val nx: Int, val ny: Int, private val d: FloatArray, val ax: Do
         val s = sj * nx + si; val t = tj * nx + ti
         g[s] = 0.0; open.add(doubleArrayOf(h(si, sj), s.toDouble()))
         while (open.isNotEmpty()) {
-            val top = open.poll()
+            val top = open.remove()
             val u = top[1].toInt()
             if (u == t) break
             if (top[0] - h(u % nx, u / nx) > g[u] + 1e-6) continue
@@ -243,7 +243,7 @@ class DangerGrid(val nx: Int, val ny: Int, private val d: FloatArray, val ax: Do
         val s = sj * nx + si; val t = tj * nx + ti
         g[s] = 0.0; open.add(doubleArrayOf(h(si, sj), s.toDouble()))
         while (open.isNotEmpty()) {
-            val top = open.poll()
+            val top = open.remove()
             val u = top[1].toInt()
             if (u == t) break
             if (top[0] - h(u % nx, u / nx) > g[u] + 1e-6) continue

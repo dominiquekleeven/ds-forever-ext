@@ -27,7 +27,7 @@ class AddonsReenableTest {
     private val char = "Privatechar"
 
     private fun charFile(a: String = acct, r: String = realm, c: String = char) = File(wtf, "Account/$a/$r/$c/AddOns.txt")
-    private fun write(f: File, text: String) { f.parentFile.mkdirs(); f.writeBytes(text.toByteArray(Charsets.UTF_8)) }
+    private fun write(f: File, text: String) { f.parentFile!!.mkdirs(); f.writeBytes(text.toByteArray(Charsets.UTF_8)) }
     private val notRunning = { false }
 
     // ---------------------------------------------------------------- the rewrite

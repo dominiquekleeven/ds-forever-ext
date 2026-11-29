@@ -673,11 +673,6 @@ class SettingsPad(
                         gameUis.forEach { it.closeSelection() }
                         if (a != null) { anchor = open to a; anchorBand = null }
                     }
-                    openBand != null -> {
-                        val a = openBand.selectionAnchor()
-                        bands.forEach { it.closeSelection() }
-                        if (a != null && openBand is View) { anchor = openBand to a; anchorBand = null }
-                    }
                     // B in the page: back to the tab row (rows -> tabs -> Home); without a tab row it leaves
                     tabBar != null -> toTabs()
                     else -> if (!tap(GuestPad.leaveB(padSource()))) onLeave?.invoke()

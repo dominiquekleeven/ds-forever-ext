@@ -120,7 +120,7 @@ class ThirdPartyAddonsTest {
         File(addons, "QuestieDB").mkdirs()
         File(addons, "QuestieDB/keep.txt").writeText("existing database")
         val enabled = File(game, "WTF/Account/FAKE/AddOns.txt").apply {
-            parentFile.mkdirs(); writeText("Questie: disabled\nQuestieDB: disabled\nPolestar: disabled\n")
+            parentFile!!.mkdirs(); writeText("Questie: disabled\nQuestieDB: disabled\nPolestar: disabled\n")
         }
         ThirdPartyAddons.fetchNow(a, "core")
         ThirdPartyAddons.applyAtStart(game, fetchSmall = false)
@@ -187,7 +187,7 @@ class ThirdPartyAddonsTest {
     @Test fun aStoppedDownloadResumes() {
         val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
         choices["t.core"] = true
-        val part = File(tmp, "private/dl/Test-1.0.zip.part"); part.parentFile.mkdirs()
+        val part = File(tmp, "private/dl/Test-1.0.zip.part"); part.parentFile!!.mkdirs()
         part.writeBytes(zipBytes.copyOfRange(0, 60))                    // 60 bytes came before it stopped, 40 of them synced (#556)
         ThirdPartyAddons.synced(part).writeText("40")
         ThirdPartyAddons.fetchNow(a, "core")
@@ -357,7 +357,7 @@ class ThirdPartyAddonsTest {
     @Test fun aFailedMoveWaitsForTryAgain() {
         val a = downloaded()
         File(addons, "TestA").mkdirs(); File(addons, "TestA/TestA.toc").writeText("## Version: 0.9\n")
-        backupDir.parentFile.mkdirs(); backupDir.writeText("in the way")                 // the backup cannot be made at all
+        backupDir.parentFile!!.mkdirs(); backupDir.writeText("in the way")                 // the backup cannot be made at all
         var tries = 0
         ThirdPartyAddons.renameDir = { _, _ -> tries++; "refused" }
         val first = ThirdPartyAddons.applyAtStart(game)
@@ -385,7 +385,7 @@ class ThirdPartyAddonsTest {
     @Test fun aNewPinOrSwitchingOnTriesAFailedMoveAgain() {
         val a = downloaded()
         File(addons, "TestA").mkdirs(); File(addons, "TestA/TestA.toc").writeText("## Version: 0.9\n")
-        backupDir.parentFile.mkdirs(); backupDir.writeText("in the way")
+        backupDir.parentFile!!.mkdirs(); backupDir.writeText("in the way")
         ThirdPartyAddons.renameDir = { _, _ -> "refused" }
         ThirdPartyAddons.applyAtStart(game)
         assertTrue(ThirdPartyAddons.anyFailed(a))

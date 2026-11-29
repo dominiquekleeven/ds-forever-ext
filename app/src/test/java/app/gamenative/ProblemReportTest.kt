@@ -154,7 +154,7 @@ class ProblemReportTest {
     @Test fun theIssueLinkIsPrefilledAndRedacted() {
         val r = ProblemReport.build(0L, "x", facts, emptyList(), emptyList(), emptyList(), false, emptyList())
         val url = ProblemReport.issueUrl(r, "Bars blank for Jaina\nmore", facts, "/sdcard/Documents/DS Forever/reports/r.zip", listOf("Jaina"))
-        assertTrue(url.startsWith("https://github.com/Jreese702/DS-Forever/issues/new?title="))
+        assertTrue(url.startsWith("https://github.com/dominiquekleeven/ds-forever-ext/issues/new?title="))
         val decoded = URLDecoder.decode(url, "UTF-8")
         assertFalse(decoded.contains("Jaina"))
         assertTrue(decoded, decoded.contains("Problem report: Bars blank for <name>"))
@@ -166,7 +166,7 @@ class ProblemReportTest {
         assertTrue(opened.startsWith("Saved: /sdcard/Documents/DS Forever/reports/r.zip"))
         assertTrue(opened.contains("attach that file"))
         val none = ProblemReport.sentMessage("/x/r.zip", browserOpened = false)
-        assertTrue(none.contains("Saved: /x/r.zip") && none.contains("No browser opened") && none.contains("github.com/Jreese702/DS-Forever/issues"))
+        assertTrue(none.contains("Saved: /x/r.zip") && none.contains("No browser opened") && none.contains("github.com/dominiquekleeven/ds-forever-ext/issues"))
     }
 
     // ---- the report page and its flow (the user's rules)
@@ -207,7 +207,7 @@ class ProblemReportTest {
         assertTrue(f.isFile)
         val note = ReportFlow.pending!!
         assertEquals(f.path, note.path)
-        assertTrue(note.url.startsWith("https://github.com/Jreese702/DS-Forever/issues/new"))
+        assertTrue(note.url.startsWith("https://github.com/dominiquekleeven/ds-forever-ext/issues/new"))
         assertTrue(URLDecoder.decode(note.url, "UTF-8").contains("bars went blank"))
         assertTrue(ReportFlow.noteTitle(note).startsWith("Your problem report was saved ("))
         assertEquals("", ReportFlow.description)                        // used

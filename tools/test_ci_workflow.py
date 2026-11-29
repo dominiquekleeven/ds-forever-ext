@@ -48,8 +48,42 @@ class ParallelReleaseTest(unittest.TestCase):
         self.assertEqual(2, JOBS["tests"].count("-Xmx2560m"))
         self.assertNotIn("--init-script", JOBS["build"])
         limits = (Path(__file__).resolve().parent / "test-resources.gradle").read_text()
-        for setting in ("maxHeapSize = '2g'", "maxParallelForks = 1", "forkEvery = 1"):
+        for setting in ("maxHeapSize = '2g'", "maxParallelForks = 1", "forkEvery = project.path == ':app' ? 1 : 0"):
             self.assertIn(setting, limits)
+        app = (Path(__file__).resolve().parents[1] / "app/build.gradle.kts").read_text()
+        self.assertEqual(["2g"], re.findall(r'it\.maxHeapSize\s*=\s*"([^"]+)"', app))
+
+    def test_actions_use_reviewed_node24_versions_and_keep_warning_annotations(self):
+        expected = {
+            "actions/checkout": "v7.0.1", "actions/setup-java": "v6.3.0",
+            "actions/setup-python": "v7.1.0", "actions/upload-artifact": "v7.0.2",
+            "actions/download-artifact": "v8.0.2", "gradle/actions/setup-gradle": "v5.0.2",
+        }
+        for action, version in re.findall(r"uses: ([\w/-]+)@([^\s]+)", WORKFLOW):
+            self.assertEqual(expected[action], version)
+        self.assertEqual(2, WORKFLOW.count("problem-matcher: true"))
+
+    def test_native_bootstrap_selects_the_installed_pinned_cmake(self):
+        bootstrap = (Path(__file__).resolve().parent / "ci_bootstrap.sh").read_text()
+        self.assertIn('export CMAKE="$ANDROID_HOME/cmake/3.22.1/bin/cmake"', bootstrap)
+        self.assertIn('test -x "$CMAKE"', bootstrap)
+        for job in ("tests", "build"):
+            self.assertIn('"cmake;3.22.1"', JOBS[job])
+
+    def test_new_builds_require_android13_and_keep_sdk36(self):
+        root = Path(__file__).resolve().parents[1]
+        app = (root / "app/build.gradle.kts").read_text()
+        library = (root / "dsforever/build.gradle.kts").read_text()
+        for config in (app, library):
+            self.assertEqual(["33"], re.findall(r"^\s*minSdk\s*=\s*(\d+)", config, re.M))
+            self.assertIn("compileSdk = 36", config)
+        self.assertIn("targetSdk = 36", app)
+
+    def test_cleanup_and_launch_regressions_stay_in_release_gates(self):
+        for name in ("BootingSplashViewTest", "ProblemReportTest", "OptStringOrNullTest",
+                     "ChooserGridRoomTest", "WaterDepthTest"):
+            self.assertIn(f"--tests '*{name}'", JOBS["tests"])
+        self.assertIn("BOOT_SPLASH_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots", JOBS["tests"])
 
 
 if __name__ == "__main__":

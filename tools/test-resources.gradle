@@ -1,8 +1,8 @@
-// Isolate test classes and limit memory on build hosts.
+// Isolate Android test classes. Reuse the process for pure JVM tests.
 allprojects {
     tasks.withType(Test).configureEach {
         maxHeapSize = '2g'
         maxParallelForks = 1
-        forkEvery = 1
+        forkEvery = project.path == ':app' ? 1 : 0
     }
 }

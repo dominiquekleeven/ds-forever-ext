@@ -84,7 +84,7 @@ class WaterDepthTest {
                     p.color = Color.rgb(70, 110, 120); c.drawCircle(360f, 360f, 90f, p)
                     p.color = LAKE; c.drawCircle(360f, 360f, 70f, p)
                 }
-                val f = File(dir, "1/${col}_$row.webp"); f.parentFile.mkdirs()
+                val f = File(dir, "1/${col}_$row.webp"); f.parentFile!!.mkdirs()
                 f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 k.put(JSONArray(listOf(col, row)))
             }

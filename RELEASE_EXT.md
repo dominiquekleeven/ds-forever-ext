@@ -2,110 +2,129 @@
 
 Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an official upstream release.
 
-- Updated to upstream **1.0.38** (`7552e1f3`), with its Home editor, controller situations, sticky character settings, loading/input fixes, HTTPS downloads, and memory improvements. Fork-specific integration notes: [UPSTREAM_1_0_38_EXT.md](UPSTREAM_1_0_38_EXT.md).
-- This is **1.0.38-ext.13**, version code **1533**, signed with the existing Ext key. Install over an earlier Ext build; do not uninstall or clear data. Questie, the DS Forever compass, GPU driver selections, and independent FPS measurements remain part of this fork. Polestar is not restored.
-- The existing one-time Ext migration uses a **30 FPS game cap with Lossless frame generation enabled at 2×**, targeting 60 output FPS. Ext.13 does not repeat that migration or reset later manual choices. The prior settings are retained privately for recovery. Settings apply to the next game launch, not by forcibly restarting a running game.
-- Supply your own licensed **Lossless.dll** if it is not already imported. The DLL is never bundled or downloaded. Without it, frame generation stays inactive and the game keeps the 30 FPS cap. A 60 FPS target is not a promise of measured output; the HUD continues to report actual measurements.
-- Upstream now applies extra low-memory graphics reductions on 12 GB models as well as 8 GB models, and Light 8 automatically on 8 GB devices. This can reduce spell/particle detail. It also enables a video-memory cap and native BC textures on detected Adreno devices. Physical-device results remain unverified for this merged release.
-- Choose the bundled GPU driver, Android's system driver, or an imported compatible ARM64 Adrenotools driver ZIP. Turnip is not required in its name: Qualcomm Adreno and other compatible packages are accepted too.
+This version is **1.0.38-ext.14**, version code **1534**. Install it over the existing Ext app without uninstalling or clearing data. The sections below retain the Ext.13 baseline and earlier release history.
+
+### Ext.14 cleanup and launch screen
+
+- New APKs require Android 13 (API 33) or newer on ARM64. Compile and target SDK stay at 36. The app is not restricted to Thor devices.
+- The launch panel uses the shared WoW UI art, fonts and theme colors. The Back button supports native accessibility. Progress stays indeterminate when the caller supplies no amount. The abort chord stays Start + Select/Back + L2 + R2.
+- Remove the inactive SPF decoder, painter and their route-only tests. Remove two Android classes with no live callers. Keep Questie and the native DS Forever compass. The later test-duplication audit proved no further safe removals.
+- Correct nullability and structural Kotlin warnings. Keep compatibility APIs where replacement could change behavior. See the [warning review](docs/WARNING_REVIEW_EXT.md).
+- Update the reviewed CI actions, select SDK CMake 3.22.1, and reuse one process for pure JVM tests. Android test classes stay isolated.
+- Reuse and release the Home map test's scratch bitmap instead of allocating a surface on every simulated frame. This fixes a local test-memory failure without changing game rendering or removing checks. The final local release selection passed 765 Android/JVM cases with no skips and produced 124 screenshots.
+- Keep the package name, persistent signing, in-place updates, saved settings, driver choices, native AH input ownership, horizontal HUD, independent FPS measurements, and logout-only serialization. Do not uninstall or clear data.
+- No new upstream backports are included. Local checks do not prove Thor appearance, physical input, gameplay, FPS or battery use. The full native release build and CI still need to pass before publication.
+
+### Published Ext.13 baseline
+
+- Updated to upstream **1.0.38** (`7552e1f3`). It brings the upstream Home editor, controller situations, sticky character settings, loading and input fixes, HTTPS downloads, and memory improvements. Fork-specific integration notes: [UPSTREAM_1_0_38_EXT.md](UPSTREAM_1_0_38_EXT.md).
+- This is **1.0.38-ext.13**, version code **1533**, signed with the existing Ext key. Install it over an earlier Ext build. Do not uninstall or clear data. Questie, the DS Forever compass, GPU driver selections, and independent FPS measurements remain part of this fork. Polestar is not restored.
+- The existing one-time Ext migration uses a **30 FPS game cap with Lossless frame generation enabled at 2×**, targeting 60 output FPS. Ext.13 does not repeat that migration. It does not reset later manual choices. The prior settings are kept privately for recovery. Settings apply to the next game launch; the app does not force a restart of a running game.
+- Supply your own licensed **Lossless.dll** if it is not already imported. Ext never bundles or downloads the DLL. Without it, frame generation stays inactive and the game keeps the 30 FPS cap. A 60 FPS target does not promise a measured output rate. The HUD keeps reporting actual measurements.
+- Upstream applies extra low-memory graphics reductions on 12 GB models as well as 8 GB models, and Light 8 automatically on 8 GB devices. This can reduce spell and particle detail. It also enables a video-memory cap and native BC textures on detected Adreno devices. Physical-device results remain unverified for this merged release.
+- Choose the bundled GPU driver, Android's system driver, or an imported compatible ARM64 Adrenotools driver ZIP. The package name need not contain Turnip: Qualcomm Adreno and other compatible packages are accepted too.
 - Existing driver imports and saved selections remain usable across this same-key update.
-- GPU driver controls now belong in the existing launcher **Menu → GPU driver**, with the app's own theme and controller navigation. The separate top-screen button and Material driver dialog are removed.
-- **WoW FPS counter (Ctrl+R)**: bottom-screen **Settings → Performance → Frame limit → Toggle**. The same action is available in the controller command chooser. It does not change existing bindings or frame limits.
-- Ext.6 fixes the silent FPS action: the local button sends Ctrl+R directly without an add-on handshake. It shows an unavailable reason if local input is not ready. Keep WoW's default Ctrl+R FPS binding.
-- The existing **Performance HUD** now separates **Game FPS** (WoW's `GetFramerate()`, before interpolation) from **Output FPS (presents)** (measured renderer/layer output, including generated frames when active). Enable Performance HUD in the launcher's quick menu. Missing or stale measurements say **unavailable**, never game FPS multiplied by a configured factor. Successful renderer presents are not a physical display scanout measurement.
-- Use Questie instead of the Polestar add-on. Questie supplies quest markers and objectives, not Polestar's step-by-step guide.
+- GPU driver controls belong in the existing launcher **Menu → GPU driver**, with the app's own theme and controller navigation. The separate top-screen button and Material driver dialog are removed.
+- **WoW FPS counter (Ctrl+R)**: bottom-screen **Settings → Performance → Frame limit → Toggle**. The controller command chooser offers the same action. It does not change existing bindings or frame limits.
+- Ext.6 fixes the silent FPS action. The local button sends Ctrl+R directly, without an add-on handshake. It shows an unavailable reason when local input is not ready. Keep WoW's default Ctrl+R FPS binding.
+- The **Performance HUD** separates **Game FPS** (WoW's `GetFramerate()`, before interpolation) from **Output FPS (presents)** (measured renderer and layer output, including generated frames when active). Enable Performance HUD in the launcher's quick menu. A missing or stale measurement says **unavailable**; it is never game FPS multiplied by a configured factor. Successful renderer presents are not a physical display scanout measurement.
+- Use Questie instead of the Polestar add-on. Questie supplies quest markers and objectives. It does not supply Polestar's step-by-step guide.
 - Questie 12.12.0 downloads from its official release during setup. Questie settings open on the game screen, not as a mirrored bottom-screen panel.
-- Ext.6 waits for Questie's initial download, repairs a missing Forever TOC, checks QuestieDB contract compatibility, and enables both add-ons each startup. A verified official DB fallback replaces failed cached checks. Failures say **Questie not ready** instead of implying success. Existing replaced add-ons and AddOns.txt receive recovery backups; SavedVariables remain unchanged.
+- Ext.6 waits for Questie's initial download, repairs a missing Forever TOC, checks QuestieDB contract compatibility, and enables both add-ons at each startup. A verified official DB fallback replaces failed cached checks. Failures say **Questie not ready** instead of implying success. Replaced add-ons and AddOns.txt get recovery backups. SavedVariables remain unchanged.
+
 ### Ext.11 Blizzard native Auction House
 
 - The Auction House now stays in Blizzard's native UI on the game screen. The bottom-screen AH mirror is disabled. Other mirrored windows are unchanged.
-- Outside combat, the native AH suspends bottom-screen gamepad capture; its confirmation dialogs retain gamepad ownership. Bottom-screen touch stays usable. Settings/AddOns/Help/Game Menu retain their existing touch blocker when open. The previous bottom room resumes gamepad control after the native windows close. Combat keeps the existing GameMenuFrame-only isolation policy; no new combat binding hooks are added.
-- Native AH item/comparison tooltips remain visible while the AH is open, even with Hide game tooltips enabled. The saved setting is unchanged; hidden-buff protection stays active and ordinary tooltip hiding resumes when the AH closes.
-- The companion no longer opens Favorites searches or publishes AH controls on this route. No real auction transaction was used for testing. Installer set 432 updates the add-ons: close WoW completely and relaunch through Ext. Device acceptance is still needed.
+- Outside combat, the native AH suspends bottom-screen gamepad capture. Its confirmation dialogs keep gamepad ownership. Bottom-screen touch stays usable. Settings, AddOns, Help and Game Menu keep their existing touch blocker while open. The previous bottom room resumes gamepad control after the native windows close. Combat keeps the existing GameMenuFrame-only isolation policy. No new combat binding hooks are added.
+- Native AH item and comparison tooltips remain visible while the AH is open, even with Hide game tooltips enabled. The saved setting is unchanged. Hidden-buff protection stays active, and ordinary tooltip hiding resumes when the AH closes.
+- The companion no longer opens Favorites searches or publishes AH controls on this route. No real auction transaction was used for testing. Installer set 432 updates the add-ons. Close WoW completely and relaunch through Ext. Device acceptance is still needed.
 
 ### Ext.11 large-map quest selection
 
-- The large bottom map's quest list now locates quests through the same native-first/Questie-fallback markers that it draws. Selecting a known marker centers the camera on that point, including another quest in the same zone, instead of the zone midpoint. Unknown locations retain the existing zone-name fallback. Questie/TomTom data and the Home minimap are unchanged; device acceptance is still needed.
+- The large bottom map's quest list now locates quests through the same native-first and Questie-fallback markers that it draws. Selecting a known marker centers the camera on that point, including another quest in the same zone, instead of the zone midpoint. Unknown locations keep the existing zone-name fallback. Questie and TomTom data and the Home minimap are unchanged. Device acceptance is still needed.
 
 ### Ext.13 Home expanded-map selection and SPF removal
 
-- Selecting a tracked quest or tapping its numbered marker on Home's expanded map now glides to the selected objective or turn-in, centered beside the quest list. This fixes the separate Home camera path that could leave distant left/right objectives offscreen. Questie fallback and native Blizzard points use the same selection camera. At the zone zoom limit, the selected marker takes priority; the player can remain offscreen. The compact minimap, manual camera controls and corpse priority remain unchanged.
-- Shortest Path Forever is no longer downloaded, installed, enabled or offered in Settings. Its quest bridge and bottom-map walking-line export are removed. The existing DS Forever compass and native quest focus/waypoint handling remain; no replacement navigation add-on is installed. Native guidance depends on available game positions, not a terrain route. See [navigation and migration details](NAVIGATION_EXT.md).
+- Selecting a tracked quest, or tapping its numbered marker on Home's expanded map, now glides to the selected objective or turn-in, centered beside the quest list. This fixes the separate Home camera path that could leave distant left or right objectives offscreen. Questie fallback and native Blizzard points use the same selection camera. At the zone zoom limit, the selected marker takes priority, so the player can remain offscreen. The compact minimap, manual camera controls and corpse priority remain unchanged.
+- Shortest Path Forever is no longer downloaded, installed, enabled or offered in Settings. Its quest bridge and bottom-map walking-line export are removed. The existing DS Forever compass and native quest focus and waypoint handling remain. No replacement navigation add-on is installed. Native guidance depends on available game positions, not on a terrain route. See [navigation and migration details](NAVIGATION_EXT.md).
 - With WoW fully closed, an installer-recorded SPF folder moves intact to unique disabled add-on storage. SavedVariables and unrecorded manual installs stay untouched. No uninstall, data clearing or settings reset is needed. Installer set 434 delivers the changed add-ons on the next launch through Ext.
-- Focus/unfocus, untracking and guarded abandon remain supported. AH gamepad/touch separation, driver choices, independent FPS measurements and logout-only settings serialization are retained. Physical Thor gameplay and performance remain unverified.
+- Focus, unfocus, untracking and guarded abandon remain supported. AH gamepad and touch separation, driver choices, independent FPS measurements and logout-only settings serialization are retained. Physical Thor gameplay and performance remain unverified.
 
 ### Retained Ext.12 large-map follow-up
 
-- A in the right quest list sends an explicit focus action even if the quest is already focused. This resumes its navigation instead of treating native quest focus as proof that the navigation arrow is following it. Repeated focus does not toggle the quest off or delete manual waypoints.
-- Quest-list camera movement centers the selected numbered marker in the visible map area left of the drawer. The final clamp no longer moves that target away at the edge of the canvas. World/continent transitions keep the quest list selected, and a map without a shared canvas still receives marker centering after switching. Native point precedence, Questie turn-ins and unknown-location fallback remain unchanged. Thor acceptance is still needed.
+- Choosing a quest in the right quest list sends an explicit focus action even if the quest is already focused. This resumes its navigation. Native quest focus alone is therefore not proof that the navigation arrow follows the quest. Repeated focus does not toggle the quest off or delete manual waypoints.
+- Quest-list camera movement centers the selected numbered marker in the visible map area left of the drawer. The final clamp no longer moves that target away at the edge of the canvas. World and continent transitions keep the quest list selected, and a map without a shared canvas still receives marker centering after switching. Native point precedence, Questie turn-ins and unknown-location fallback remain unchanged. Thor acceptance is still needed.
 
 ### Historical Ext.12 Questie + SPF integration (SPF removed in Ext.13)
 
-- Official Shortest Path Forever 1.45.3 replaces the managed TomTom-only quest backend. Questie 12.12.0 remains pinned. The installer validates SPF's official archive and load files, exposes its add-on card, and no longer retires SPF. Previously managed TomTom moves through the protected backup path; SavedVariables and unrecorded manual add-ons stay intact.
-- The chosen quest follows verified unfinished objectives, NPC/action/talk steps and special objectives, then its turn-in NPC. A live unfinished 1/1 action is not mistaken for completion. Owner-scoped held stops remain at objectives/turn-ins until the quest state changes. Identical goals do not restart the planner, and same-coordinate phase changes use SPF's in-place resubmission.
-- Focus changes from the app and native/Questie setters update the route. Explicit Home/minimap refocus can resume the current quest without turning automated focus into a repeated push. Unwatching the focused quest, focus clear and confirmed abandon remove its guidance; acting on another quest does not clear the current route. Existing abandon safeguards remain intact.
-- Manual destinations/pause yield control until an explicit quest refocus. Loading, combat, missing locations, quest removal and opt-outs have dedicated regressions. Missing Questie data clears stale guidance rather than inventing a route. SPF owns route calculation and its native arrow/marker. Both bottom maps draw its settled measured walking line, with original bends and no invented connector; pending, failed, preview or transport legs do not masquerade as a walking path. Cross-continent segments and stale clears are validated. See [navigation contracts and validation limits](NAVIGATION_EXT.md).
-- Installer set 433 updates the bundled bridge. Fully close WoW and relaunch through Ext with internet access for SPF setup. Do not uninstall or clear data. Physical Thor quest-session acceptance and performance remain unverified; a working route depends on Questie locations and SPF's available walking/transport data.
+This section describes the Ext.12 state only. Ext.13 replaced it, as the Ext.13 section above records. It stays as
+history for players who migrate from Ext.12.
+
+- Official Shortest Path Forever 1.45.3 replaced the managed TomTom-only quest backend. Questie 12.12.0 remained pinned. The installer validated SPF's official archive and load files, exposed its add-on card, and no longer retired SPF. Previously managed TomTom moved through the protected backup path. SavedVariables and unrecorded manual add-ons stayed intact.
+- The chosen quest followed verified unfinished objectives, NPC/action/talk steps and special objectives, then its turn-in NPC. A live unfinished 1/1 action was not mistaken for completion. Owner-scoped held stops remained at objectives and turn-ins until the quest state changed. Identical goals did not restart the planner, and same-coordinate phase changes used SPF's in-place resubmission.
+- Focus changes from the app and from native/Questie setters updated the route. Explicit Home or minimap refocus could resume the current quest without turning automated focus into a repeated push. Unwatching the focused quest, focus clear and confirmed abandon removed its guidance. Acting on another quest did not clear the current route. Existing abandon safeguards remained intact.
+- Manual destinations and pause yielded control until an explicit quest refocus. Loading, combat, missing locations, quest removal and opt-outs had dedicated regressions. Missing Questie data cleared stale guidance rather than inventing a route. SPF owned route calculation and its native arrow and marker. Both bottom maps drew its settled measured walking line, with original bends and no invented connector. Pending, failed, preview or transport legs did not masquerade as a walking path. Cross-continent segments and stale clears were validated. See [navigation contracts and validation limits](NAVIGATION_EXT.md).
+- Installer set 433 updated the bundled bridge. Players had to close WoW fully and relaunch through Ext with internet access for SPF setup. Do not uninstall or clear data. Physical Thor quest-session acceptance and performance remained unverified. A working route depended on Questie locations and SPF's available walking and transport data.
 
 ### Retained Ext.10 Play startup path
 
-- When the current game build's required art is already valid, Play reuses that result instead of starting an optional-only harvest and waiting for its game-archive open. Ordinary art/icon initialization still runs. Missing or stale required art, required failures, update stops and pending rebuilds retain the normal wait path.
+- When the current game build's required art is already valid, Play reuses that result. It does not start an optional-only harvest and wait for its game-archive open. Ordinary art and icon initialization still runs. Missing or stale required art, required failures, update stops and pending rebuilds keep the normal wait path.
 - An already-running art worker is not forgotten or forcibly interrupted. The existing Play hold, native-file release check and 20-second maximum wait remain unchanged. Optional background work remains available through its existing scheduling rules.
-- Removes one unused installed-component scan during bundled-component setup. Both Wine-stage scans remain, so intervening installs and driver/profile changes are still seen. No drivers, native binaries, login policy, FPS choices, logpolling or response-time changes.
-- This targets Play-to-WoW startup, not character-to-world loading. No seconds-saved claim has been measured on a Thor. Installer set 431 is unchanged; all Ext.9 features, saved choices and logout-only settings serialization remain intact.
+- This removes one unused installed-component scan during bundled-component setup. Both Wine-stage scans remain, so intervening installs and driver or profile changes are still seen. No drivers, native binaries, login policy, FPS choices, log polling or response time change.
+- This targets Play-to-WoW startup, not character-to-world loading. No seconds-saved claim was measured on a Thor. Installer set 431 is unchanged. All Ext.9 features, saved choices and logout-only settings serialization remain intact.
 
 ### Retained Ext.9 selected upstream fixes and gathering
 
-- Home/map/cast/chat and host settings listeners hold their owners weakly. This addresses the selected view-retention paths, not every possible leak.
-- Disconnect/character-select traffic no longer falsely reports disabled add-ons. Sustained world traffic rearms the warning when add-ons really stop responding. Authentication policy is unchanged.
-- AH Sell shows refused items with reasons and bag counts. Scrollbars and controller-follow behavior improve navigation. Refused items cannot post; existing Buy Now and tooltip safeguards remain.
+- The Home, map, cast, chat and host settings listeners hold their owners weakly. This addresses the selected view-retention paths, not every possible leak.
+- Disconnect and character-select traffic no longer falsely reports disabled add-ons. Sustained world traffic rearms the warning when add-ons really stop responding. Authentication policy is unchanged.
+- AH Sell shows refused items with reasons and bag counts. Scrollbars and controller-follow behavior improve navigation. Refused items cannot post. Existing Buy Now and tooltip safeguards remain.
 - LT/RT wiring follows stance, action-bar, controller and possess changes, with safe combat deferral and cached-index invalidation.
-- Professions offers explicit gathering tracking on/off controls using actual game state. Dots appear on the native top-screen minimap, not our bottom map. Only one tracking tap can be pending.
-- Installer set 431 updates the bundled add-ons. Fully close WoW and relaunch through Ext. No logpolling, response-time, indoor, driver or native-renderer changes are included. Questie/TomTom, horizontal HUD, logout-only saves and user settings remain intact. No FPS/battery gain is claimed; Thor validation is still required.
+- Professions offers explicit gathering tracking on/off controls that use actual game state. Dots appear on the native top-screen minimap, not on our bottom map. Only one tracking tap can be pending.
+- Installer set 431 updates the bundled add-ons. Close WoW fully and relaunch through Ext. No log polling, response time, indoor, driver or native-renderer changes are included. Questie and TomTom, the horizontal HUD, logout-only saves and user settings remain intact. No FPS or battery gain is claimed. Thor validation is still required.
 
 ### Retained Ext.8 native submenu input outside combat
 
-- Outside combat, the bottom screen yields gamepad input while native Settings, AddOns, Help, or the Game Menu is open. Main-menu/submenu transitions and associated native confirmation popups retain ownership until all relevant windows close. Held buttons and sticks must return to rest before bottom-screen control resumes.
-- Existing bottom rooms, modal state, and queued guests stay intact. Ordinary mirrored map, character, chat, and NPC windows are not added to the native-menu block list.
-- This extension is explicitly out-of-combat only. Combat keeps the existing GameMenuFrame-only policy; arbitrary native submenu ownership during combat is not guaranteed. No insecure combat binding changes or game-protection bypasses are added.
+- Outside combat, the bottom screen yields gamepad input while native Settings, AddOns, Help or the Game Menu is open. Main-menu and submenu transitions and their native confirmation popups keep ownership until all relevant windows close. Held buttons and sticks must return to rest before bottom-screen control resumes.
+- Existing bottom rooms, modal state and queued guests stay intact. Ordinary mirrored map, character, chat and NPC windows are not added to the native-menu block list.
+- This extension is explicitly out-of-combat only. Combat keeps the existing GameMenuFrame-only policy. Arbitrary native submenu ownership during combat is not guaranteed. No insecure combat binding changes or game-protection bypasses are added.
 - Physical-device behavior still needs verification. The Ext.8 submenu policy remains unchanged.
 
 ### Retained Ext.7 auction Buy Now and tooltip fixes
 
-- Fixes the bottom-screen item-listing Buy button reporting "The game gave this no tap cell" after Browse filled the shared action row. Listing selection uses the existing quantity row to arm only; a separate reserved action confirms the purchase.
-- Confirmation rechecks the auction ID, item key, quantity, buyout price, funds, expiry, combat, and window ownership. A moved or changed listing is refused. Your own auctions, listings without a buyout, and insufficient funds remain blocked. No automatic purchase or live transaction was used for testing.
-- Touching or selecting an item listing now requests its rich tooltip, preserving the actual item link, suffix, and level context. Loading data retries are bounded and use current-item completion events. A different auction reusing a row cannot display stale tooltip data. Item stats come from the game, not guessed database values.
-- Fully close WoW and relaunch through Ext to update the bundled auction bridge. Device acceptance of the physical confirmation still needs testing.
+- Fixes the bottom-screen item-listing Buy button that reported "The game gave this no tap cell" after Browse filled the shared action row. Listing selection uses the existing quantity row to arm only. A separate reserved action confirms the purchase.
+- Confirmation rechecks the auction ID, item key, quantity, buyout price, funds, expiry, combat and window ownership. A moved or changed listing is refused. Your own auctions, listings without a buyout, and insufficient funds remain blocked. No automatic purchase or live transaction was used for testing.
+- Touching or selecting an item listing now requests its rich tooltip. The tooltip keeps the actual item link, suffix and level context. Loading data retries are bounded and use current-item completion events. A different auction that reuses a row cannot display stale tooltip data. Item stats come from the game, not from guessed database values.
+- Close WoW fully and relaunch through Ext to update the bundled auction bridge. Device acceptance of the physical confirmation still needs testing.
 
 ### Retained Ext.6 quest markers and selected upstream fixes
 
-- Both bottom map callers now receive Questie available-giver and objective-area exports. The full Map screen draws available givers and uses Questie objective/finisher spots when native points are missing. Saved filters and the Home minimap's proximity rules remain unchanged.
-- A transient early QuestieDB-readiness failure no longer disables exports for the whole session. Recovery uses the existing 15-second heartbeat; invalid contracts remain rejected. Marker changes and map transitions have regression coverage. These defects are verified in tests, but the complete reported Thor symptom still needs an on-device check.
-- Selected bugfixes from stable upstream releases through 1.0.41: crate/supply-box item selection, bounded transient patch-server retries with specific errors, and Java-side frame-generation freeze mitigation. This is not a full 1.0.41 merge. See [backport provenance and limits](UPSTREAM_BUGFIX_BACKPORTS.md).
-- Unchanged frame-generation pushes are skipped. Shader identity checks content as well as its path, so a replaced DLL/cache still reloads. The native prebuilt lock issue is not repaired by this Java mitigation. Your 30 FPS + 2× defaults, independent FPS measurements, Questie/TomTom, horizontal HUD, and driver choices remain unchanged.
-- Fully close WoW and relaunch through Ext to load the bundled fixes; do not uninstall or clear data.
+- Both bottom map callers now receive Questie available-giver and objective-area exports. The full Map screen draws available givers and uses Questie objective and finisher spots when native points are missing. Saved filters and the Home minimap's proximity rules remain unchanged.
+- A transient early QuestieDB-readiness failure no longer disables exports for the whole session. Recovery uses the existing 15-second heartbeat. Invalid contracts remain rejected. Marker changes and map transitions have regression coverage. Tests verify these defects, but the complete reported Thor symptom still needs an on-device check.
+- Selected bugfixes from stable upstream releases through 1.0.41 cover crate and supply-box item selection, bounded transient patch-server retries with specific errors, and Java-side frame-generation freeze mitigation. This is not a full 1.0.41 merge. See [backport provenance and limits](UPSTREAM_BUGFIX_BACKPORTS.md).
+- Unchanged frame-generation pushes are skipped. Shader identity checks content as well as its path, so a replaced DLL or cache still reloads. This Java mitigation does not repair the native prebuilt lock issue. Your 30 FPS + 2× defaults, independent FPS measurements, Questie and TomTom, the horizontal HUD and driver choices remain unchanged.
+- Close WoW fully and relaunch through Ext to load the bundled fixes. Do not uninstall or clear data.
 
-### Historical Ext.5 horizontal HUD and waypoint navigation (navigation superseded by Ext.12)
+### Historical Ext.5 horizontal HUD and waypoint navigation (navigation superseded by Ext.12 and Ext.13)
 
-- Performance HUD is now a shallow horizontal strip. It retains the existing metrics, graphs, size, colors, and draggable position. It wraps when the available width is insufficient; tapping no longer switches back to vertical.
-- **TomTom v4.4.1-release replaces Shortest Path Forever.** It downloads unmodified from the official WoWInterface source during setup. Questie and its shared QuestieDB remain unchanged. See [navigation details and pinned source](NAVIGATION_EXT.md).
-- Focusing a quest selects its nearest eligible Questie objective. Quest updates refresh the destination; completion points at the turn-in. The same goal feeds TomTom's arrow, the game's floating waypoint where supported, and a diamond on both bottom maps. No walking-path generation or dotted walking route remains.
-- Missing destinations, loading, and logout clear owned markers. Repeated identical destinations do not requeue. A manual destination pauses following until another explicit focus choice. Use `/wcnav off` or `/wcnav on` to change following; `/tomtom` opens arrow settings. The native floating marker needs a physical-device check.
-- With WoW closed, installer-recorded Shortest Path moves to unique disabled storage without pruning. Its SavedVariables stay intact. An unrecorded manual install is left alone, and the new bridge stands down while it is loaded. Old SPF opt-outs remain on disk but cannot be imported when that retired addon is not loaded; the requested replacement starts enabled.
-- Close WoW and relaunch through Ext with internet access for the navigation dependency setup; do not uninstall or clear data.
+- Performance HUD is a shallow horizontal strip. It keeps the existing metrics, graphs, size, colors and draggable position. It wraps when the available width is insufficient. A tap no longer switches back to vertical.
+- **TomTom v4.4.1-release replaced Shortest Path Forever.** It downloaded unmodified from the official WoWInterface source during setup. Questie and its shared QuestieDB remained unchanged. See [navigation details and pinned source](NAVIGATION_EXT.md).
+- Focusing a quest selected its nearest eligible Questie objective. Quest updates refreshed the destination. Completion pointed at the turn-in. The same goal fed TomTom's arrow, the game's floating waypoint where supported, and a diamond on both bottom maps. No walking-path generation or dotted walking route remained.
+- Missing destinations, loading and logout cleared owned markers. Repeated identical destinations did not requeue. A manual destination paused following until another explicit focus choice. `/wcnav off` and `/wcnav on` changed following. `/tomtom` opened arrow settings. The native floating marker needs a physical-device check.
+- With WoW closed, installer-recorded Shortest Path moved to unique disabled storage without pruning. Its SavedVariables stayed intact. An unrecorded manual install was left alone, and the new bridge stood down while it was loaded. Old SPF opt-outs stayed on disk but could not be imported when that retired add-on was not loaded. The requested replacement started enabled.
+- Ext.13 supersedes this navigation. The DS Forever compass is the current navigation, and the Ext.13 section above records the change.
 
 ### Ext.4 add-on efficiency fixes
 
-- The 30 Hz trail buffer uses circular indexing instead of shifting up to 89 entries per sample when full. It keeps the same newest 90 samples, order, timing, and stop behavior.
+- The 30 Hz trail buffer uses circular indexing instead of shifting up to 89 entries per sample when full. It keeps the same newest 90 samples, order, timing and stop behavior.
 - Aggro tint cleans inactive frames once instead of repeating cleanup every frame. Re-enabling tint and reusing nameplate slots restores normal updates. No visible update rate is reduced. Device FPS impact remains unmeasured.
 - These efficiency fixes remain included. The separate HUD collection optimization is not included.
 
 ### Retained Ext.3 fixes
 
-- The old focus-to-planner bridge is superseded by Ext.12's phase-aware Questie/SPF navigation above.
-- The native WoW Game Menu yields the bottom screen's shared controller capture, direct input, sticks, and secure router bindings, in and out of combat. Closing it restores the existing room and modal stack. Held inputs must return to rest before bottom-screen input resumes. Physical-device verification is still required.
-- Lua settings recovery copies are prepared and flushed only on clean exit, logout, or `/reload`, before the logout notice. There is no periodic, login, or settings-change serialization. Reset uses the following normal reload save. Native SavedVariables remain in use; a force-kill or crash can lose unsaved changes. Android preference saves are unchanged.
-- CI runs the test suite and signed-candidate build in parallel. Publication requires both to pass; signing and release verification remain unchanged.
+- The old focus-to-planner bridge is gone. Ext.13 uses the DS Forever compass and native quest focus, as described above.
+- The native WoW Game Menu yields the bottom screen's shared controller capture, direct input, sticks and secure router bindings, in and out of combat. Closing it restores the existing room and modal stack. Held inputs must return to rest before bottom-screen input resumes. Physical-device verification is still required.
+- Lua settings recovery copies are prepared and flushed only on clean exit, logout or `/reload`, before the logout notice. There is no periodic, login or settings-change serialization. Reset uses the following normal reload save. Native SavedVariables remain in use. A force-kill or crash can lose unsaved changes. Android preference saves are unchanged.
+- CI runs the test suite and the signed-candidate build in parallel. Publication requires both to pass. Signing and release verification remain unchanged.
 
 - Separate app: **DS Forever Ext**, package `app.dsforever.ext`. Leave the original app installed.
 - Fork-only signing key and update channel. No upstream report-worker endpoint.
@@ -116,13 +135,21 @@ Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an 
 2. Install it beside DS Forever. Do not uninstall the original app.
 3. Select a **copy** of your WoW game folder. A shared folder also shares AddOns and WTF settings.
 4. Test the bundled driver first. Then open the launcher's **Menu → GPU driver** to import a driver ZIP, choose an imported driver, or choose System. Do not extract the ZIP yourself. Choose Bundled default if it fails.
-   For Questie and navigation setup, fully close WoW and start it through this Ext build with internet access. Wait for setup to finish. Then check `/questie`, `/tomtom`, and WoW's add-on settings. Focus a quest to start automatic guidance. Do not clear app data or uninstall to repair it.
-5. Report the Thor model, driver name, reproduction steps, and symptoms. Never attach login files or credentials.
+   For Questie and navigation setup, close WoW fully and start it through this Ext build with internet access. Wait for setup to finish. Then check `/questie`, `/tomtom` and WoW's add-on settings. Focus a quest to start automatic guidance. Do not clear app data or uninstall to repair it.
+5. Report the Thor model, driver name, reproduction steps and symptoms. Never attach login files or credentials.
 
-Driver ZIPs need Adrenotools `meta.json` and an ARM64 shared library. Windows/Linux installers, arbitrary Mesa source archives and drivers for incompatible GPUs are not supported. An accepted ZIP is not proof of hardware compatibility. System selection does not replace or modify Android's driver.
+Driver ZIPs need Adrenotools `meta.json` and an ARM64 shared library. Ext does not support Windows or Linux installers,
+arbitrary Mesa source archives, or drivers for incompatible GPUs. An accepted ZIP is not proof of hardware
+compatibility. System selection does not replace or modify Android's driver.
 
-Built and signature-checked by GitHub Actions. Not yet tested on a physical Thor. An imported or system GPU driver can crash the game; reset to the bundled default if needed.
+GitHub Actions builds and signature-checks this release. It is not yet tested on a physical Thor. An imported or system
+GPU driver can crash the game. Reset to the bundled default if needed.
 
-The named `Polestar` and `Polestar_Nav` folders, plus recorded installer-managed Polestar folders, move into `Interface/AddOns-disabled-dsforever` without deletion. SavedVariables and other user add-ons remain. To restore Polestar, close WoW and move the reviewed folders back into `Interface/AddOns` without overwriting existing folders. Do not use both apps against the same game folder.
+The named `Polestar` and `Polestar_Nav` folders, plus recorded installer-managed Polestar folders, move into
+`Interface/AddOns-disabled-dsforever` without deletion. SavedVariables and other user add-ons remain. To restore Polestar,
+close WoW and move the reviewed folders back into `Interface/AddOns` without overwriting existing folders. Do not use
+both apps against the same game folder.
 
-Upstream runtime components and credits are retained. Upstream documents unresolved component source/notice gaps in `RELEASE_NOTICES.md`; this test build does not assert those gaps are resolved. Supply your own authorised game installation and account.
+Upstream runtime components and credits are retained. Upstream documents unresolved component source and notice gaps in
+`RELEASE_NOTICES.md`. This test build does not assert that those gaps are resolved. Supply your own authorised game
+installation and account.

@@ -67,7 +67,7 @@ class QuestieStartupTest {
     private fun recordedQuestie() {
         privateDir.mkdirs()
         File(addons, "Questie/Questie_Forever.toc").apply {
-            parentFile.mkdirs()
+            parentFile!!.mkdirs()
             writeText("## Interface: 16001\n## Version: 12.12.0\n## X-QuestieDB-Contract: 4\n")
         }
         File(privateDir, "state.json").writeText(JSONObject().put("questie/core", JSONObject()
@@ -77,17 +77,17 @@ class QuestieStartupTest {
 
     private fun compatibleDb() {
         File(addons, "QuestieDB/QuestieDB_Forever.toc").apply {
-            parentFile.mkdirs(); writeText("## Interface: 16001\n## Version: 1.1.4\n")
+            parentFile!!.mkdirs(); writeText("## Interface: 16001\n## Version: 1.1.4\n")
         }
         File(addons, "QuestieDB/src/config.lua").apply {
-            parentFile.mkdirs(); writeText("config.contractVersion = 4\nconfig.minSupportedContract = 1\n")
+            parentFile!!.mkdirs(); writeText("config.contractVersion = 4\nconfig.minSupportedContract = 1\n")
         }
     }
 
     private fun keptFiles(): Pair<File, File> {
-        val other = File(addons, "Other/user.txt").apply { parentFile.mkdirs(); writeText("unchanged addon") }
+        val other = File(addons, "Other/user.txt").apply { parentFile!!.mkdirs(); writeText("unchanged addon") }
         val sv = File(game, "WTF/Account/FAKE/SavedVariables/Questie.lua").apply {
-            parentFile.mkdirs(); writeText("unchanged progress")
+            parentFile!!.mkdirs(); writeText("unchanged progress")
         }
         return other to sv
     }
@@ -101,7 +101,7 @@ class QuestieStartupTest {
         val line = ThirdPartyAddons.applyAtStart(game, fetchSmall = false)
         assertTrue(line, line.contains("dependencies installed and enabled"))
         assertEquals("Questie: enabled\r\nQuestieDB: enabled\r\nOther: disabled\r\n", txt.readText())
-        assertEquals(before, txt.parentFile.listFiles()!!.single { it.name.startsWith("AddOns.txt.dsf-before-questie-enable-") }.readText())
+        assertEquals(before, txt.parentFile!!.listFiles()!!.single { it.name.startsWith("AddOns.txt.dsf-before-questie-enable-") }.readText())
         assertEquals("unchanged addon", other.readText()); assertEquals("unchanged progress", sv.readText())
         // Questie off must not remove the shared companion database.
         choices["questie.core"] = false
@@ -137,7 +137,7 @@ class QuestieStartupTest {
         assumeTrue("provide the official QuestieDB 1.1.4 Forever archive", dbZip.isFile)
         recordedQuestie()
         val (other, sv) = keptFiles()
-        File(cache, "deps/QuestieDB-1.1.4.zip").apply { parentFile.mkdirs(); dbZip.copyTo(this) }
+        File(cache, "deps/QuestieDB-1.1.4.zip").apply { parentFile!!.mkdirs(); dbZip.copyTo(this) }
         state.writeText(JSONObject().put("QuestieDB", JSONObject().put("at", System.currentTimeMillis())
             .put("rule", 2).put("installed", "").put("line", "QuestieDB skipped (offline)")).toString())
         val line = DependencyAddons.run(game, cache, state)
@@ -169,7 +169,7 @@ class QuestieStartupTest {
         compatibleDb()
         val (other, sv) = keptFiles()
         File(addons, "QuestieDB/user-marker.txt").writeText("shared database")
-        File(privateDir, "dl/${p.asset}").apply { parentFile.mkdirs(); bundle.copyTo(this) }
+        File(privateDir, "dl/${p.asset}").apply { parentFile!!.mkdirs(); bundle.copyTo(this) }
         File(privateDir, "state.json").writeText(JSONObject().put("questie/core", JSONObject().put("zip", p.tag)).toString())
         start()
         val line = ThirdPartyAddons.applyAtStart(game, fetchSmall = false)

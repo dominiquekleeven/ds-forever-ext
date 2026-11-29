@@ -36,7 +36,7 @@ class WowSwitchTest {
 
     private fun folder(text: String, vararg exes: WowProduct) {
         File(root, ".build.info").writeText(text)
-        for (p in exes) File(root, "${p.flavorDir}/${p.exeName}").apply { parentFile.mkdirs(); writeText("exe") }
+        for (p in exes) File(root, "${p.flavorDir}/${p.exeName}").apply { parentFile!!.mkdirs(); writeText("exe") }
     }
 
     // ---------------------------------------------------------------- the trigger
@@ -157,7 +157,7 @@ class WowSwitchTest {
     @Test fun pathsMoveToForeverWhenWowfRuns() {
         folder(WowSwitch.withLaunchRow(betaOnly, remote), WowProduct.BETA)
         assertEquals("${root.path}/_classic_beta_/Logs/General.log", GamePaths.log(root.path))     // mid-move: still the beta
-        File(root, "_forever_/Wow-arm64.exe").apply { parentFile.mkdirs() }.writeText("exe")                                      // the move's last file
+        File(root, "_forever_/Wow-arm64.exe").apply { parentFile!!.mkdirs() }.writeText("exe")                                      // the move's last file
         // "Beta until launch": both installed before launch day - still the beta (the Thor test55 switched goes back by itself)
         if (java.time.LocalDate.now().isBefore(WowProduct.LAUNCH_DAY)) {
             assertEquals("${root.path}/_classic_beta_/Logs/General.log", GamePaths.log(root.path))
@@ -181,7 +181,7 @@ class WowSwitchTest {
         File(beta, "Account/ACCT1/bindings-cache.wtf").writeText("the game's own")
         val fwd = File(root, "_forever_/WTF")
         val newer = File(fwd, "Account/ACCT1/SavedVariables/WowCompanionSpells.lua").apply {
-            parentFile.mkdirs(); writeText("newer"); setLastModified(1_100_000_000_000)
+            parentFile!!.mkdirs(); writeText("newer"); setLastModified(1_100_000_000_000)
         }
         val log = mutableListOf<String>()
         SvKeep.carryOver(beta, fwd) { log += it }
@@ -204,15 +204,15 @@ class WowSwitchTest {
     @Test fun upgradeFrom109KeepsEverythingOfTheirs() {
         // what 1.0.9 left: the beta-only .build.info, the beta client, its WTF (Config.wtf on "test", our settings), our add-ons
         folder(betaOnly, WowProduct.BETA)
-        val betaCfg = File(root, "_classic_beta_/WTF/Config.wtf").apply { parentFile.mkdirs(); writeText("SET portal \"test\"\nSET agentUID \"wow_classic_beta\"\n") }
-        val betaSv = File(root, "_classic_beta_/WTF/Account/ACCT1/SavedVariables/WowCompanion.lua").apply { parentFile.mkdirs(); writeText("WowCompanionDB = {x=1}") }
-        val betaAddon = File(root, "_classic_beta_/Interface/AddOns/WowCompanion/WowCompanion.toc").apply { parentFile.mkdirs(); writeText("## Interface: 16001") }
-        val kept = File(root, "Documents/DS Forever/settings/WowCompanionDB.json").apply { parentFile.mkdirs(); writeText("{}") }
+        val betaCfg = File(root, "_classic_beta_/WTF/Config.wtf").apply { parentFile!!.mkdirs(); writeText("SET portal \"test\"\nSET agentUID \"wow_classic_beta\"\n") }
+        val betaSv = File(root, "_classic_beta_/WTF/Account/ACCT1/SavedVariables/WowCompanion.lua").apply { parentFile!!.mkdirs(); writeText("WowCompanionDB = {x=1}") }
+        val betaAddon = File(root, "_classic_beta_/Interface/AddOns/WowCompanion/WowCompanion.toc").apply { parentFile!!.mkdirs(); writeText("## Interface: 16001") }
+        val kept = File(root, "Documents/DS Forever/settings/WowCompanionDB.json").apply { parentFile!!.mkdirs(); writeText("{}") }
         val snapshot = listOf(betaCfg, betaSv, betaAddon, kept, File(root, "_classic_beta_/WowB-ARM64.exe")).associateWith { it.readText() }
         assertTrue(WowSwitch.due(root, closed))
         // the move (its file steps: the row, then the client with the exe last), then Play's steps for the launch client
         WowSwitch.replace(File(root, ".build.info"), WowSwitch.withLaunchRow(File(root, ".build.info").readText(), remote).toByteArray())
-        File(root, "_forever_/Wow-arm64.exe").apply { parentFile.mkdirs() }.writeText("exe")
+        File(root, "_forever_/Wow-arm64.exe").apply { parentFile!!.mkdirs() }.writeText("exe")
         val choice = WowProduct.choose(root, closed)!!
         assertEquals(WowProduct.LAUNCH, choice.product)
         GameConfigWtf.ensure(root, choice.product!!, choice.row)

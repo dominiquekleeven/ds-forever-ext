@@ -87,7 +87,7 @@ object CrossZone {
         val open = PriorityQueue<DoubleArray>(compareBy { it[0] })
         g[s] = 0.0; open.add(doubleArrayOf(h(s), s.toDouble()))
         while (open.isNotEmpty()) {
-            val top = open.poll(); val u = top[1].toInt()
+            val top = open.remove(); val u = top[1].toInt()
             if (u == t) break
             if (top[0] - h(u) > g[u] + 1e-6) continue
             val ui = u % nx; val uj = u / nx

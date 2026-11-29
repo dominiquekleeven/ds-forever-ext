@@ -152,7 +152,7 @@ class FrameGenDefaultsTest {
             assertEquals(30, LsfgVkManager.fpsLimit(c))
             assertEquals(2, LsfgVkManager.multiplier(c))
             File(c.rootDir, ".local/share/lsfg-vk/Lossless.dll").apply {
-                parentFile.mkdirs(); writeBytes(FrameGenTest.peBytes(true))
+                parentFile!!.mkdirs(); writeBytes(FrameGenTest.peBytes(true))
             }
             assertTrue(LsfgVkManager.writeConfig(c))
             val config = File(c.rootDir, ".config/lsfg-vk/conf.toml").readText()

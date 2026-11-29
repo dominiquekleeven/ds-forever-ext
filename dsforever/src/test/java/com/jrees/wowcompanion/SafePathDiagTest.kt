@@ -24,7 +24,7 @@ class SafePathDiagTest {
     }
     @After fun tearDown() { root.deleteRecursively(); SafePathDiag.reset() }
 
-    private fun file(rel: String, ageMs: Long, write: (File) -> Unit) = File(root, rel).also { it.parentFile.mkdirs(); write(it); it.setLastModified(now - ageMs) }
+    private fun file(rel: String, ageMs: Long, write: (File) -> Unit) = File(root, rel).also { it.parentFile!!.mkdirs(); write(it); it.setLastModified(now - ageMs) }
     private fun clb(map: Int, magic: Int, version: Int, ageMs: Long) = file("terrain/$map.clb", ageMs) { f ->
         DataOutputStream(GZIPOutputStream(f.outputStream())).use { it.writeInt(magic); it.writeInt(version); it.write(ByteArray(64)) } }
     private fun water(map: Int, ageMs: Long) = file("safepath/water/$map.bin", ageMs) { f ->

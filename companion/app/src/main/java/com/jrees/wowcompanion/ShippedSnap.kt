@@ -448,7 +448,7 @@ object ShippedSnap {
             dist[s] = 0.0; walked[s] = 0.0; open[s] = 1
             val q = PriorityQueue<Pair<Double, Int>>(compareBy { it.first }); q.add(0.0 to s)
             while (q.isNotEmpty()) {
-                val (d, u) = q.poll()
+                val (d, u) = q.remove()
                 if (d > dist[u]) continue
                 val ui = u % n; val uj = u / n
                 for (dj in -1..1) for (di in -1..1) {

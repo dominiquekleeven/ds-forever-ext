@@ -65,7 +65,7 @@ class QuestieReplacementTest {
             File(addons, "$name/keep.txt").writeText(name)
         }
         val sv = File(game, "WTF/Account/FAKE/SavedVariables/Polestar.lua").apply {
-            parentFile.mkdirs(); writeText("keep progress")
+            parentFile!!.mkdirs(); writeText("keep progress")
         }
         privateDir.mkdirs()
         File(privateDir, "state.json").writeText(JSONObject().put("polestar/core", JSONObject()
@@ -95,7 +95,7 @@ class QuestieReplacementTest {
     @Test fun copiedGameFoldersRetireNamedPolestarWithoutDeletingUserFiles() {
         start()
         for (name in listOf("Polestar", "Polestar_Nav", "Polestar_UserGuide")) {
-            File(addons, "$name/keep.txt").apply { parentFile.mkdirs(); writeText(name) }
+            File(addons, "$name/keep.txt").apply { parentFile!!.mkdirs(); writeText(name) }
         }
         assertTrue(ThirdPartyAddons.retirePolestar(game))
         assertEquals("Polestar", File(game, "Interface/AddOns-disabled-dsforever/Polestar/keep.txt").readText())

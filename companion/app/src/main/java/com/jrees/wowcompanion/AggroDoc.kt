@@ -106,7 +106,7 @@ object AggroDoc {
     fun coverage(o: JSONObject): Coverage? {
         val v = int(o, "v"); if (v != null && v != VERSION) return null
         val cv = HashMap<String, String>()
-        o.optJSONObject("cv")?.let { c -> for (k in c.keys()) if (!c.isNull(k)) cv[k] = c.opt(k).toString() }
+        o.optJSONObject("cv")?.let { c -> for (k in c.keys()) if (!c.isNull(k)) cv[k] = c.optString(k) }
         fun pairs(a: JSONArray?): List<Pair<Int, Double>> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
             val p = a.optJSONArray(i) ?: return@mapNotNull null
             val id = p.optInt(0, 0); val yd = p.optDouble(1, Double.NaN)
@@ -127,5 +127,5 @@ object AggroDoc {
     private fun int(o: JSONObject, k: String): Int? = num(o, k)?.let { Math.round(it).toInt() }
     private fun str(o: JSONObject, k: String): String? = if (!o.has(k) || o.isNull(k)) null else o.opt(k)?.toString()?.takeIf { it.isNotEmpty() }
     private fun bool(o: JSONObject, k: String): Boolean? = if (!o.has(k) || o.isNull(k)) null else when (val x = o.opt(k)) {
-        is Boolean -> x; is Number -> x.toInt() != 0; else -> x.toString() == "1" }
+        is Boolean -> x; is Number -> x.toInt() != 0; else -> x?.toString() == "1" }
 }

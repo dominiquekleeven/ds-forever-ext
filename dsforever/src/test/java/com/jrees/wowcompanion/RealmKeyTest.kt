@@ -31,6 +31,8 @@ class RealmKeyTest {
 
     private fun t(vararg p: Pair<Any, Any>): Map<Any, Any> = linkedMapOf(*p)
     @Suppress("UNCHECKED_CAST") private fun Map<Any, Any>.sub(vararg k: Any): Any? = k.fold(this as Any?) { m, x -> (m as? Map<Any, Any>)?.get(x) }
+    /** the store's own map: one unchecked cast here instead of one at every write in [deviceTable] */
+    @Suppress("UNCHECKED_CAST") private fun mut(x: Any?): MutableMap<Any, Any> = x as MutableMap<Any, Any>
     private fun ser(x: Any?) = SvLua.ser(x!!)
 
     // ---------------------------------------------------------------- the key
@@ -86,11 +88,11 @@ class RealmKeyTest {
         out["sitMode"] = "stand"
         if (!withOrphans) return out
         stores.take(14).forEachIndexed { i, s ->
-            @Suppress("UNCHECKED_CAST") (out[s] as MutableMap<Any, Any>)["$name-"] = if (i % 2 == 0) t() else t("v" to 999L, "note" to "orphan")
+            mut(out[s])["$name-"] = if (i % 2 == 0) t() else t("v" to 999L, "note" to "orphan")
         }
         out["hmBy"] = linkedMapOf<Any, Any>("$name-" to t("hp" to 5L, "t" to 1L))
-        @Suppress("UNCHECKED_CAST") (out["castBar"] as MutableMap<Any, Any>)["$name-?"] = t(1L to t("k" to "spell", "id" to 1L))
-        @Suppress("UNCHECKED_CAST") (out["castBarFight"] as MutableMap<Any, Any>)["$name-?"] = t()
+        mut(out["castBar"])["$name-?"] = t(1L to t("k" to "spell", "id" to 1L))
+        mut(out["castBarFight"])["$name-?"] = t()
         return out
     }
 

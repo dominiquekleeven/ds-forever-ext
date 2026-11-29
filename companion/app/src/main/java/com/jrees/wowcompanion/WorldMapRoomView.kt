@@ -789,8 +789,6 @@ class WorldMapRoomView(context: Context) : View(context) {
     private var qdbPins: QdbPins.Pins? = null
     private var qdbNodes: QdbPins.Nodes? = null
     private var qdbAvail: QdbPins.Avail? = null
-    val spfRoute = SpfRoute()
-    private val spfPaint = SpfRoutePaint()
 
     /** the full map document (MainActivity's "full" route) */
     fun update(m: JSONObject) {
@@ -1772,7 +1770,6 @@ class WorldMapRoomView(context: Context) : View(context) {
         c.save()
         c.clipRect(canvasR)
         drawArt(c)
-        drawSpfRoute(c)
         if (isZoneView()) drawZoneMarks(c) else { drawChildren(c); drawLayerQuests(c) }
         drawWaypoint(c)
         drawGossipPoi(c)
@@ -2314,25 +2311,6 @@ class WorldMapRoomView(context: Context) : View(context) {
         dst.set(cx - art.width * sc / 2f, cy - art.height * sc / 2f, cx + art.width * sc / 2f, cy + art.height * sc / 2f)
         c.drawBitmap(art, null, dst, pBmp)
         c.restore()
-    }
-
-    private fun drawSpfRoute(c: Canvas) {
-        val m = mapDoc ?: return
-        val now = SystemClock.elapsedRealtime()
-        val walk = spfRoute.live(now, m.optDouble("wx", Double.NaN), m.optDouble("wy", Double.NaN), m.optInt("cont", -1)) ?: return
-        // A world view can contain several continent assignments. Project through the same assignment as the art.
-        val w = model.world(shown)
-        val assign = model.assignOf(shown, walk.continent)
-        if (assign == null && (w == null || !w.valid || w.continent != walk.continent)) return
-        val field = RectF(canvasR.left, max(canvasR.top, artR.top), min(canvasR.right, drawerLeft()), min(canvasR.bottom, artR.bottom))
-        if (field.width() <= 28f || field.height() <= 28f) return
-        spfPaint.draw(c, walk, field, now) { wx, wy ->
-            if (assign != null) {
-                val u = assign.u(wy)
-                val v = assign.v(wx)
-                floatArrayOf(sx(u.toFloat()), sy(v.toFloat()))
-            } else floatArrayOf(sx(w!!.nx(wy).toFloat()), sy(w.ny(wx).toFloat()))
-        }
     }
 
     /** the filter funnel (top right) and the panel toggle (bottom right), the game's own pieces when the kit has them */

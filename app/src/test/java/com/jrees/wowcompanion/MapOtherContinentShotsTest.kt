@@ -105,7 +105,7 @@ class MapOtherContinentShotsTest {
 
     private fun solid(f: File, color: Int) {
         if (f.isFile) return
-        f.parentFile.mkdirs()
+        f.parentFile!!.mkdirs()
         val b = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888); b.eraseColor(color)
         f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
