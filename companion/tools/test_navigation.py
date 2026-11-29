@@ -63,6 +63,58 @@ def rig():
 
 
 class NavigationTest(unittest.TestCase):
+    def test_native_marker_startup_on_login_reload_and_world_entry(self):
+        from lupa.lua54 import LuaRuntime as Lua54
+        code = (ADDONS / "WowCompanion/Core.lua").read_text()
+        for engine in (LuaRuntime, Lua54):
+            for api in ("modern", "legacy", "missing", "refused"):
+                with self.subTest(engine=engine.__module__, api=api):
+                    lua = engine()
+                    lua.execute("""
+                        frames={}; writes={}; ticks={}; emits={}
+                        cv={showInGameNavigation='0', autoQuestWatch='0', other='keep'}
+                        function setcv(k,v)
+                            writes[#writes+1]={k,v}; cv[k]=v
+                        end
+                        C_Timer={NewTicker=function(t,fn) ticks[#ticks+1]={t,fn} end}
+                        function CreateFrame()
+                            local f={RegisterEvent=function() return true end,
+                                SetScript=function(self,k,fn) self[k]=fn end}
+                            frames[#frames+1]=f; return f
+                        end
+                        SlashCmdList={}
+                        local function empty() return {} end
+                        WowCompanion={VERSION=1,PROTO=1,
+                            emit=function(v) emits[#emits+1]=v end,
+                            probeLineLengths=function() end, encode=function() return '{}' end,
+                            collectActionBar=empty,collectEquipped=empty,collectPlayer=empty,
+                            collectMap=empty,collectBags=empty}
+                    """)
+                    if api == "modern":
+                        lua.execute("C_CVar={SetCVar=setcv}; SetCVar=function() error('wrong API') end")
+                    elif api == "legacy":
+                        lua.execute("SetCVar=setcv")
+                    elif api == "refused":
+                        lua.execute("C_CVar={SetCVar=function() error('refused') end}")
+                    lua.execute(code)
+                    lua.execute("assert(#writes==0); frames[1]:OnEvent('PLAYER_LOGIN')")
+                    lua.execute("""
+                        assert(emits[1].type=='hello' and emits[2].type=='full')
+                        assert(cv.autoQuestWatch=='0' and cv.other=='keep')
+                        frames[1]:OnEvent('PLAYER_ENTERING_WORLD')
+                        frames[1]:OnEvent('PLAYER_LOGIN')
+                        assert(#emits==2 and #ticks==3)
+                    """)
+                    expected = 1 if api in ("modern", "legacy") else 0
+                    self.assertEqual(expected, len(lua.globals().writes))
+                    if expected:
+                        lua.execute("assert(writes[1][1]=='showInGameNavigation' and cv.showInGameNavigation=='1')")
+                    # A UI reload loads Core.lua again. Its world-entry fallback also enables the marker.
+                    lua.execute("frames={}; writes={}; ticks={}; emits={}; cv.showInGameNavigation='0'")
+                    lua.execute(code)
+                    lua.execute("frames[1]:OnEvent('PLAYER_ENTERING_WORLD'); assert(emits[1].type=='hello')")
+                    self.assertEqual(expected, len(lua.globals().writes))
+
     def test_native_focus_unfocus_and_stale_choice(self):
         lua = rig()
         lua.execute("""

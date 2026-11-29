@@ -12,6 +12,7 @@
 - The existing compass switch and native waypoint support are unchanged. This build adds no new arrow, pathfinder, transport routing, polling loop or compass setting. A missing native quest position produces no invented goal.
 - Shortest Path Forever is no longer installed, downloaded, enabled, repaired or offered in Settings. The Lua bridge no longer uses it. Its focused-route bridge and its `destination/dst2` export are removed. The app's legacy route decoder and its painter are removed.
 - TomTom stays an independent optional add-on. This build does not install it or select it as a replacement. Polestar stays retired.
+- Ext.15 enables Blizzard's floating in-world quest-location icon and distance at companion startup through `showInGameNavigation=1`, equivalent to `/console showInGameNavigation 1`. It runs once per login or UI reload, with no polling or additional add-on. It does not alter quest-list visibility, quest focus, manual waypoints or the separate compass switch. A valid game destination is still required.
 
 ## Quest safety
 

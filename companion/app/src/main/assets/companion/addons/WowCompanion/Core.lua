@@ -97,6 +97,9 @@ local started = false
 local function start()
     if started then return end
     started = true
+    -- Enable Blizzard's floating quest-location marker once per login or UI reload.
+    local setCVar = C_CVar and C_CVar.SetCVar or SetCVar
+    if type(setCVar) == "function" then pcall(setCVar, "showInGameNavigation", "1") end
     WC.emit({ type = "hello", v = WC.VERSION, proto = WC.PROTO })
     WC.probeLineLengths()      -- one-shot; see Sink.lua
 

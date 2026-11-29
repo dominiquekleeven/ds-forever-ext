@@ -2,7 +2,13 @@
 
 Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an official upstream release.
 
-This version is **1.0.38-ext.14**, version code **1534**. Install it over the existing Ext app without uninstalling or clearing data. The sections below retain the Ext.13 baseline and earlier release history.
+This version is **1.0.38-ext.15**, version code **1535**. Install it over the existing Ext app without uninstalling or clearing data. The sections below retain the Ext.14 cleanup, Ext.13 baseline and earlier release history.
+
+### Ext.15 native quest-location marker
+
+- Enable Blizzard's native floating quest-location icon and distance through `showInGameNavigation=1` at login or UI reload. The focused quest must have a valid game destination. This is the native in-world marker, not the quest-list panel or a new add-on.
+- Apply it once when the companion starts. No timer repeatedly changes the setting. A missing or refused CVar API does not stop companion startup. Questie, the DS Forever compass, native quest focus, manual waypoints and other CVar choices remain unchanged.
+- Companion set 435 updates `Core.lua`. Close WoW fully and relaunch through Ext after updating. No uninstall or data clearing is needed. The startup regression runs the real Lua on Lua 5.1 and 5.4. Physical marker appearance and distance still need a Thor check.
 
 ### Ext.14 cleanup and launch screen
 
