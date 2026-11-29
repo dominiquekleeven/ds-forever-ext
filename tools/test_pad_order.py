@@ -6,7 +6,7 @@ reporter: the switches only failed with the game at about 960x540), off-device: 
 Proven here, with every add-on, six full bags, the cast bar, both radials and the Macros room's lazy row (the fullest layout):
   a the tag and its note; ORDER ranks 56 distinct names; every row the add-ons register is ranked (a new row must be added to ORDER);
   b every ranked row sits on its own row (its place in ORDER), whatever order the add-ons load in;
-  c 1920x1080 at the Thor's UI scale (popupTop 126.6): 55 active rows placed and described, no retired Polestar row or `drop`;
+  c 1920x1080 at the Thor's UI scale (popupTop 126.6): all 56 rows placed and described, including Polestar, with no `drop`;
   d 1920x1080 at the smallest UI scale (121.5): the switches placed; only keytest and bmv dropped;
   e 1280x720 with a lowered UI scale (#249, 107.6): the switches placed; rows 47-55 dropped (Professions, the Group Finder, keytest, bmv);
   f 960x540 (the reporter's, 94.9): the switches placed; rows 40-55 dropped; a tap on "uisw" and on "ui" reaches the Hub;
@@ -170,8 +170,8 @@ check(lua_errors(Lr, errs_r) == [], "b. clean (reverse order)", lua_errors(Lr, e
 # ================================================================ c. 1920x1080, the Thor's scale: the row budget
 d = doc(L)
 check(abs(d["popupTop"] - 126.6) < 0.05, "c. popupTop 126.6", d["popupTop"])
-check("pnav" not in names and len(set(names.values())) == 55 and max(names.values()) == 55,
-      "c. 55 rows in use; the retired Polestar place stays reserved", len(set(names.values())))
+check("pnav" in names and len(set(names.values())) == 56 and max(names.values()) == 55,
+      "c. all 56 rows are in use, including Polestar", len(set(names.values())))
 expect = set(names) - {"cal", "lay"}
 check(set(d["rows"]) == expect, "c. every row placed and described (the shared row as its tenant, mac)",
       (sorted(expect - set(d["rows"])), sorted(set(d["rows"]) - expect)))

@@ -2,7 +2,17 @@
 
 Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an official upstream release.
 
-This version is **1.0.38-ext.15**, version code **1535**. Install it over the existing Ext app without uninstalling or clearing data. The sections below retain the Ext.14 cleanup, Ext.13 baseline and earlier release history.
+This version is **1.0.38-ext.16**, version code **1536**. Install it over the existing Ext app without uninstalling or clearing data. The sections below retain earlier release history.
+
+### Ext.16 Polestar and bottom-screen settings
+
+- Restore Polestar alongside Questie. Questie keeps its quest markers and tracker. Polestar provides guide routes and steps. Keep the upstream-pinned Polestar 0.2.5 package; this release does not update that third-party version.
+- Existing installs enable Polestar once. New installs show the guide prompt. Later Off choices stay Off. Questie's installation choice remains independent. SavedVariables and disabled-storage recovery copies stay intact.
+- Open Quests > Polestar to select a guide, choose a path, and manage steps. Select the Polestar row in the Map room and press X to open the same menu. Controller bindings also offer the Polestar menu and next/previous step commands.
+- Open Polestar settings in that bottom menu for Auto quest, Auto vendor, Auto repair, and Top screen. Auto quest accepts and turns in guide quests. Auto vendor sells grey items and buys guide supplies. Auto repair repairs gear at a vendor. Top screen shows or hides Polestar windows.
+- These controls share the existing character settings. Opening the page does not enable automation. Make changes outside combat while Polestar is connected. Advanced Polestar settings are not mirrored.
+- Companion set 436 restores the game bridge. Close WoW fully and relaunch through Ext after updating. The native quest-location marker, compass, Questie, map camera fixes, drivers, frame settings, horizontal HUD, native Auction House, and logout-only serialization remain unchanged.
+- Local checks cover Android 13/14 settings controls, touch selection, controller input, Back, missing add-on and combat guards, character choices, guide navigation, and exact add-on hashes. Release CI must pass before publication. Physical Thor appearance, gameplay, input, and performance remain unverified.
 
 ### Ext.15 native quest-location marker
 

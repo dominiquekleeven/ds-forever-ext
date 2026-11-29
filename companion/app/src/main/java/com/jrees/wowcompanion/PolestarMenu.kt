@@ -177,6 +177,8 @@ class PolestarMenu(private val context: Context, private val pad: () -> JSONObje
             PolestarTab.Do.Skip -> if (onSkip?.invoke(false) != true) note(PolestarSkip.NO_STEP_LINE)
             PolestarTab.Do.Prev -> if (onSkip?.invoke(true) != true) note(PolestarSkip.NOTHING_LINE)
             PolestarTab.Do.Picker -> { cur.openPicker(picks()); open(now, force = true) }
+            PolestarTab.Do.Settings -> cur.openSettings()
+            is PolestarTab.Do.ToggleSetting -> if (!PolestarSettings.toggle(d.index)) note("Waiting for Polestar")
             PolestarTab.Do.Path -> openPath()
             PolestarTab.Do.AskReset -> cur.openConfirm()
             PolestarTab.Do.Reset -> { g?.let { frame(PolestarTab.RESET, it.stamp) }; cur.toList() }
@@ -195,6 +197,10 @@ class PolestarMenu(private val context: Context, private val pad: () -> JSONObje
     /** a touch on one of the pane's rows ([PolestarPane.rowHits]' key): a pick / an option / a goal in its view, else a list row */
     fun touchRow(key: String, now: Long = System.currentTimeMillis()) {
         when {
+            key.startsWith("setting:") -> {
+                if (cur.view != PolestarTab.View.SETTINGS) return
+                key.removePrefix("setting:").toIntOrNull()?.let { cur.settingSel(it) }
+            }
             key.startsWith("p:") -> { if (cur.view != PolestarTab.View.PICKER) return; cur.pickSel(key.removePrefix("p:")) }
             key.startsWith("o:") -> cur.pathSel(key.removePrefix("o:").toIntOrNull() ?: 0)
             key.startsWith("g:") -> { if (cur.view == PolestarTab.View.LIST) cur.toGoals(); cur.goalSel(key.removePrefix("g:").toIntOrNull() ?: 0) }

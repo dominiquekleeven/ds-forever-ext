@@ -194,14 +194,15 @@ class PolestarTabShotsTest {
         assertEquals(PolestarTab.View.LIST, cur(v).view)
         // the notice "Back to step 4" is above the guide's steps
         val rows = PolestarTab.rows(PolestarTab.Guide.parse(guide(s = 9))!!, false)
-        assertEquals("n:AWAY", rows[1].key)
+        assertEquals("settings", rows[1].key)
+        assertEquals("n:AWAY", rows[2].key)
     }
 
     @Test fun changeGuideAndThePath() {
         art()
         val v = room()
         toPolestar(v)
-        while (cur(v).sel?.startsWith("s:") == true) key(v, "PADDUP")   // (every step listed: past the done ones)
+        while (cur(v).sel?.startsWith("s:") == true || cur(v).sel == "settings") key(v, "PADDUP")
         assertEquals("guide", cur(v).sel)
         shot(v, "08_guide_row")
         key(v, "PAD1")
@@ -219,6 +220,8 @@ class PolestarTabShotsTest {
         w.onPolestarDoc(route())
         toPolestar(w)
         assertEquals("guide", cur(w).sel)
+        key(w, "PADDDOWN")
+        assertEquals("settings", cur(w).sel)
         key(w, "PADDDOWN")
         assertEquals("n:CHOOSE", cur(w).sel)
         shot(w, "12_choose_notice")
@@ -261,7 +264,7 @@ class PolestarTabShotsTest {
         assertEquals(PolestarTab.View.LIST, cur(v).view)
         val f = room(fight = true)
         toPolestar(f)
-        while (cur(f).sel?.startsWith("s:") == true) key(f, "PADDUP")
+        while (cur(f).sel?.startsWith("s:") == true || cur(f).sel == "settings") key(f, "PADDUP")
         assertEquals("guide", cur(f).sel)
         shot(f, "16_fight_change_guide_grey")
         key(f, "PAD1")

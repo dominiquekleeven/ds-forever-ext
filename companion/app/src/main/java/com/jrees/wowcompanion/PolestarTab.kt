@@ -298,6 +298,7 @@ object PolestarTab {
         data class DoneFold(val count: Int, val open: Boolean) : Row() { override val key get() = "done" }
         /** step [i]: [status] its letter, [shown] the step Polestar shows (the light blue one), [live] its live step */
         data class Step(val i: Int, val status: Char, val shown: Boolean, val live: Boolean) : Row() { override val key get() = "s:$i" }
+        object SettingsRow : Row() { override val key = "settings" }
         object ResetRow : Row() { override val key = "reset" }
     }
 
@@ -312,13 +313,13 @@ object PolestarTab {
     }
 
     /**
-     * The list, top to bottom: the guide row, the notices, every step of the guide in order (done, live, upcoming, not for this
-     * character: the row says which), Reset last. No guide: the guide row and its notice only.
+     * The list: guide, settings, notices, all guide steps, then Reset. With no guide, show guide, settings, and its notice.
      */
     fun rows(g: Guide?, foldOpen: Boolean): List<Row> {
         if (g == null) return emptyList()
         val out = ArrayList<Row>()
         out.add(Row.GuideRow)
+        out.add(Row.SettingsRow)
         for (n in notices(g)) out.add(Row.Note(n))
         if (g.none) return out
         val n = g.count
@@ -398,7 +399,7 @@ object PolestarTab {
             ?: rows.firstOrNull { it.stop }?.key
 
     // ---------------------------------------------------------------- the cursor
-    enum class View { LIST, GOALS, PICKER, PATH, CONFIRM }
+    enum class View { LIST, GOALS, PICKER, PATH, CONFIRM, SETTINGS }
 
     /** what a press does */
     sealed class Do {
@@ -412,6 +413,8 @@ object PolestarTab {
         object Skip : Do()
         object Prev : Do()
         object Picker : Do()
+        object Settings : Do()
+        data class ToggleSetting(val index: Int) : Do()
         object Path : Do()
         object AskReset : Do()
         object Reset : Do()
@@ -438,6 +441,7 @@ object PolestarTab {
         var goal = 0; private set
         var pick: String? = null; private set
         var path = 0; private set
+        var setting = 0; private set
         var foldOpen = false
         val folders = HashSet<Int>()
 
@@ -457,6 +461,8 @@ object PolestarTab {
         fun openPath(route: Route?) { view = View.PATH; path = route?.options?.indexOfFirst { it.chosen }?.takeIf { it >= 0 }
             ?: route?.options?.indexOfFirst { it.recommended }?.takeIf { it >= 0 } ?: 0 }
         fun openConfirm() { view = View.CONFIRM }
+        fun openSettings() { view = View.SETTINGS; setting = 0 }
+        fun settingSel(index: Int) { setting = index.coerceIn(0, 3) }
         fun toList() { view = View.LIST }
         fun toGoals() { view = View.GOALS; goal = 0 }
         fun pickSel(key: String) { pick = key }
@@ -478,6 +484,15 @@ object PolestarTab {
 
         private fun press(k: String, rows: List<Row>, picks: List<PickRow>, route: Route?, detail: StepDetail?, g: Guide?): Do {
             when (view) {
+                View.SETTINGS -> return when (k) {
+                    "PADDUP", "PADDDOWN" -> {
+                        setting = (setting + if (k == "PADDUP") -1 else 1).coerceIn(0, 3)
+                        Do.Sel("setting:$setting")
+                    }
+                    "PAD1" -> Do.ToggleSetting(setting)
+                    "PAD2", "PADDLEFT" -> Do.Out
+                    else -> Do.Nothing
+                }
                 View.CONFIRM -> return when (k) { "PAD1" -> Do.Reset; "PAD2" -> Do.Out; else -> Do.Nothing }
                 View.PATH -> {
                     val n = route?.options?.size ?: 0
@@ -530,6 +545,7 @@ object PolestarTab {
                 "PADDRIGHT" -> if (row is Row.Step && !detail?.tickable.isNullOrEmpty() && detail?.i == row.i) { view = View.GOALS; goal = 0; Do.GoalsIn } else Do.Nothing
                 "PAD1" -> when (row) {
                     Row.GuideRow -> Do.Picker
+                    Row.SettingsRow -> Do.Settings
                     is Row.Note -> noteDo(row.kind, g)
                     is Row.DoneFold -> Do.Fold
                     is Row.Step -> if (row.shown) Do.Nothing else Do.Look(row.i)
@@ -574,7 +590,7 @@ object PolestarTab {
         Notice.COMPLETE -> if (g.nextIndex != null) LOAD_WORD else CHANGE_GUIDE
     }
     /** a press that needs the fight to end (D3): grey with [FIGHT_LINE] */
-    fun fightOnly(d: Do): Boolean = d is Do.Picker || d is Do.Path || d is Do.AskReset || d is Do.Reset || d is Do.Load || d is Do.Cont || d is Do.Choose
+    fun fightOnly(d: Do): Boolean = d is Do.Picker || d is Do.Path || d is Do.AskReset || d is Do.Reset || d is Do.Load || d is Do.Cont || d is Do.Choose || d is Do.ToggleSetting
 
     // ---------------------------------------------------------------- one frame in flight
     /**

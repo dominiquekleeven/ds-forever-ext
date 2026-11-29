@@ -548,8 +548,9 @@ class Light8Test {
     @Test fun theOneLineTipBeforePlayOnLight8() {
         assertEquals(SetupFlow.PLAY_TIP_8GB, SetupFlow.screen(ready.copy(light8Tip = true)).line)
         assertEquals("", SetupFlow.screen(ready).line)
-        assertEquals("Ext never shows the retired Polestar prompt", SetupFlow.PLAY_TIP_8GB,
-            SetupFlow.screen(ready.copy(light8Tip = true, polestarAsk = true)).line)
+        val asked = SetupFlow.screen(ready.copy(light8Tip = true, polestarAsk = true))
+        assertEquals("Ext asks the Polestar question again", "polestar", asked.prompt?.id)
+        assertEquals("the tip waits under a pop-up", "", asked.line)
         assertEquals("a real pop-up up: its own words only", "",
             SetupFlow.screen(ready.copy(light8Tip = true, appUpdate = "test")).line)
         assertEquals("Play not ready: the step's line", "Checking the game art",

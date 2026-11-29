@@ -53,6 +53,7 @@ jobs:
             --tests '*GameFpsTest' --tests '*FpsCounterTest' --tests '*PerformanceTilesRoomTest' \
             --tests '*GpuDriverMenuUiTest' --tests '*WowGpuDriverControllerTest' --tests '*StartMenuShotsTest' \
             --tests '*AddonTilesRoomTest' \
+            --tests '*PolestarSettingsTest' --tests '*PolestarTabShotsTest' --tests '*PolestarBHomeRouteTest' --tests '*PolestarStepCommandTest' \
             --tests '*KeyboardRepeatShiftTest' --tests '*XInputQueueTest' --tests '*XInputHoldTest' --tests '*XInputWiringTest' \
             --tests '*GameSessionServiceTest' --tests '*WowLaunchSwitchTest' --tests '*FirstRunArtTest' \
             --tests '*CrashStateLineTest' --tests '*WowCdnStreamTest' --tests '*HomeMapControlsShotsTest' \
@@ -83,6 +84,7 @@ jobs:
             -Pkotlin.compiler.execution.strategy=in-process \
             :dsforever:testDebugUnitTest --tests '*QuestieReplacementTest' --tests '*ExtUpdateTest' \
             --tests '*AddonsReenableTest' --tests '*PolestarGuideTest' --tests '*ThirdPartyAddonsTest' \
+            --tests '*PolestarTabTest' \
             --tests '*ImportedAddonsTest' --tests '*PcAddonsWantTest' --tests '*SettingsTabsTest' \
             --tests '*PerformanceTileModelTest' --tests '*GpuDriverMenuTest' \
             --tests '*QuestieStartupTest' --tests '*DependencyQuestieTest' --tests '*AddonBackupsTest' \

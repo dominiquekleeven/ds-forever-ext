@@ -15,7 +15,7 @@ ADDONS = ASSETS / "addons"
 class QuestieReplacement(unittest.TestCase):
     def test_manifest_and_lua_compile(self):
         lines = (ASSETS / "manifest.txt").read_text().splitlines()
-        self.assertEqual("set 435", lines[0])
+        self.assertEqual("set 436", lines[0])
         listed = dict(line.split("  ", 1)[::-1] for line in lines[1:])
         actual = {p.relative_to(ADDONS).as_posix(): hashlib.md5(p.read_bytes()).hexdigest()
                   for p in ADDONS.rglob("*") if p.is_file()}
@@ -25,30 +25,33 @@ class QuestieReplacement(unittest.TestCase):
         for p in ADDONS.rglob("*.lua"):
             self.assertIsNone(compile_lua(p.read_text()), str(p))
         for p in ADDONS.rglob("*.toc"):
-            self.assertIn("## Version: Set 435", p.read_text())
+            self.assertIn("## Version: Set 436", p.read_text())
 
-    def test_polestar_does_not_register_hooks_or_read_user_addon(self):
+    def test_polestar_router_reads_its_public_api(self):
         source = (ADDONS / "WowCompanion/Map.lua").read_text()
-        start = source.index("-- Retired in Ext:")
-        end = source.index("end -- retired Polestar integration") + len("end -- retired Polestar integration")
+        self.assertNotIn("if false then", source)
+        self.assertNotIn("Retired in Ext", source)
+        self.assertNotIn("retired Polestar integration", source)
+        self.assertIn("QuestieDB", source)
+        start = source.index("WC.pnav = {")
+        end = source.index("function WC.pnav.say(", start)
         lua = lua51.LuaRuntime()
-        lua.execute("""WC = {}; Polestar = setmetatable({}, {__index = function() error('Polestar accessed') end})
-            C_Timer = setmetatable({}, {__index = function() error('timer registered') end})
-            function CreateFrame() error('frame registered') end""")
+        lua.execute("""WC = {}
+            Polestar = { Nav = { API = { Navigate = function() return true end } } }""")
         lua.execute(source[start:end])
-        self.assertIsNone(lua.globals().WC.pnav)
-        self.assertIsNone(lua.globals().WC.pqol)
-        self.assertIsNone(lua.globals().WC.pg)
-        self.assertIsNone(lua.globals().WC.pstep)
+        self.assertIsNotNone(lua.eval("WC.pnav.api()"))
+        self.assertIsNotNone(lua.eval("WC.pnav.api().Navigate"))
+        lua.execute("Polestar = {}")
+        self.assertIsNone(lua.eval("WC.pnav.api()"))
 
-    def test_polestar_is_not_a_bindable_menu_choice(self):
+    def test_polestar_and_questie_menu_choices_are_bindable(self):
         source = (ADDONS / "WowCompanionSpells/PadMap.lua").read_text()
         start = source.index("local COMMANDS = {")
         end = source.index("\n}", start) + 2
         lua = lua51.LuaRuntime()
         commands = lua.execute(source[start:end] + "\nreturn COMMANDS")
         keys = {row.key for row in commands.values()}
-        self.assertFalse(keys & {"DSPSNEXT", "DSPSPREV", "DSPSMENU"})
+        self.assertTrue({"DSPSNEXT", "DSPSPREV", "DSPSMENU"} <= keys)
         self.assertIn("DSMAP", keys)
         self.assertIn("DSPTT", keys)
 
@@ -75,7 +78,7 @@ class QuestieReplacement(unittest.TestCase):
         self.assertIn('"116eadd5833836d1b8ff30c9c8b5aaf724bc2de75eea362d6eee3d9962506b5f", listOf("Questie")', source)
         active = re.search(r"var ALL: List<Addon> = listOf\(([^\n]+)\)", source)[1]
         self.assertIn("QUESTIE", active)
-        self.assertNotIn("POLESTAR", active)
+        self.assertIn("POLESTAR", active)
 
 
 if __name__ == "__main__":

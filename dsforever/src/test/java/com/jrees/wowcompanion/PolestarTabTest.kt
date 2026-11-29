@@ -129,10 +129,10 @@ class PolestarTabTest {
         assertEquals('n', (na.first { it.key == "s:10" } as PolestarTab.Row.Step).status)
         assertEquals((1..12).map { "s:$it" }, na.filterIsInstance<PolestarTab.Row.Step>().map { it.key })
         val done = PolestarTab.rows(g(guide(s = null, l = null, st = "dddddddddddd") { it.put("cp", true) }), false)
-        assertEquals(listOf("guide", "n:COMPLETE") + (1..12).map { "s:$it" } + "reset", done.map { it.key })
+        assertEquals(listOf("guide", "settings", "n:COMPLETE") + (1..12).map { "s:$it" } + "reset", done.map { it.key })
         // no guide: the guide row and its notice only
         val none = PolestarTab.rows(PolestarTab.Guide.parse(JSONObject().put("type", "pguide").put("have", true).put("none", true)), false)
-        assertEquals(listOf("guide", "n:NO_GUIDE"), none.map { it.key })
+        assertEquals(listOf("guide", "settings", "n:NO_GUIDE"), none.map { it.key })
         assertEquals(emptyList<PolestarTab.Row>(), PolestarTab.rows(null, false))
     }
 
@@ -194,6 +194,9 @@ class PolestarTabTest {
         assertEquals("s:3", c.sel)
         assertEquals(PolestarTab.Do.Look(3), k("PAD1"))
         k("PADDUP"); k("PADDUP"); k("PADDUP")
+        assertEquals("settings", c.sel)
+        assertEquals(PolestarTab.Do.Settings, k("PAD1"))
+        k("PADDUP")
         assertEquals("guide", c.sel)
         assertEquals(PolestarTab.Do.Picker, k("PAD1"))
         assertEquals(PolestarTab.Do.Refused(PolestarTab.FIGHT_LINE), k("PAD1", fight = true))

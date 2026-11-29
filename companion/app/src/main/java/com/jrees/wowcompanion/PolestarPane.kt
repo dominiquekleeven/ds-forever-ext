@@ -146,6 +146,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
 
     fun draw(c: Canvas, w: Float, h: Float, top: Float, f: Frame) {
         rowHits.clear(); btnHits.clear(); glyphHits.clear()
+        if (f.cur.view == PolestarTab.View.SETTINGS) { drawSettings(c, w, h, top, f); return }
         val g = f.book.guide ?: return
         val split = kotlin.math.floor(w * 0.57f)
         if (f.cur.view != lastView) { if (f.cur.view == PolestarTab.View.PICKER || f.cur.view == PolestarTab.View.PATH) pickScroll = 0f; lastView = f.cur.view }
@@ -167,6 +168,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
         is PolestarTab.Row.DoneFold -> FOLD_H
         is PolestarTab.Row.Step -> STEP_H
         PolestarTab.Row.ResetRow -> STEP_H
+        PolestarTab.Row.SettingsRow -> STEP_H
     }
 
     private fun drawList(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, f: Frame, g: PolestarTab.Guide) {
@@ -266,6 +268,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
                 else ours(c, PolestarTab.fill(PolestarTab.STEP_N, r.i), tx, cy + 9f, tp, box.right - 14f - tx)
             }
             PolestarTab.Row.ResetRow -> ours(c, PolestarTab.RESET_WORD, box.left + 36f, box.centerY() + 9f, body(24f, Color.rgb(230, 120, 100)))
+            PolestarTab.Row.SettingsRow -> ours(c, PolestarSettings.TITLE, box.left + 36f, box.centerY() + 9f, body(24f, Theme.gold), box.width() - 52f)
         }
     }
 
@@ -341,6 +344,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
             is PolestarTab.Row.DoneFold -> if (row.open) "Close" else PolestarTab.OPEN_WORD
             is PolestarTab.Row.Step -> PolestarTab.LOOK_WORD
             PolestarTab.Row.ResetRow -> PolestarTab.RESET_WORD
+            PolestarTab.Row.SettingsRow -> "Open"
             null -> null
         }
     }
@@ -353,6 +357,37 @@ class PolestarPane(private val invalidate: () -> Unit) {
     private fun bar(c: Canvas, x0: Float, actTop: Float, x1: Float, y1: Float) {
         pFill.color = Theme.panel; c.drawRect(x0, actTop, x1, y1, pFill)
         pFill.color = Theme.bronzeDim; c.drawRect(x0, actTop, x1, actTop + 1f, pFill)
+    }
+
+    private fun drawSettings(c: Canvas, w: Float, h: Float, top: Float, f: Frame) {
+        val split = kotlin.math.floor(w * 0.57f)
+        divider(c, split, top, h)
+        ours(c, PolestarSettings.TITLE, 22f, top + 40f, title(30f, Theme.gold), split - 44f)
+        val rowHeight = min(108f, (h - top - 76f) / PolestarSettings.options.size)
+        for ((index, option) in PolestarSettings.options.withIndex()) {
+            val box = RectF(12f, top + 64f + index * rowHeight, split - 12f, top + 64f + (index + 1) * rowHeight - 8f)
+            if (index == f.cur.setting) UiKit.focus(c, box)
+            val status = Tr.t(PolestarSettings.status(option))
+            val valuePaint = body(22f, Theme.textDim)
+            val valueWidth = valuePaint.measureText(status)
+            ours(c, option.label, box.left + 18f, box.centerY() + 9f, body(26f, Theme.gold), box.width() - valueWidth - 54f)
+            c.drawText(status, box.right - 18f - valueWidth, box.centerY() + 8f, valuePaint)
+            rowHits.add(box to "setting:$index")
+        }
+        val option = PolestarSettings.options[f.cur.setting]
+        val left = split + 22f
+        val width = w - left - 22f
+        ours(c, option.label, left, top + 40f, title(30f, Theme.gold), width)
+        wrap(c, Tr.t(option.detail), left, top + 64f, body(24f, Theme.text), width, 4)
+        val ready = PolestarSettings.available()
+        if (!ready || f.fight) wrap(c, Tr.t(if (f.fight) PolestarTab.FIGHT_LINE else "Waiting for Polestar"),
+            left, top + 218f, body(22f, Theme.textDim), width, 3)
+        val actTop = h - ACTIONS_2_H
+        bar(c, split + 1f, actTop, w, h)
+        button(c, RectF(left, actTop + 12f, w - 22f, actTop + 12f + BTN_H),
+            if (PolestarSettings.on(option)) "Off" else "On", "PAD1", ready && !f.fight, if (f.glyphs) "rev_a" else null, f)
+        button(c, RectF(left, actTop + 22f + BTN_H, w - 22f, h - 12f),
+            "Back", "PAD2", true, if (f.glyphs) "rev_b" else null, f)
     }
 
     private fun button(c: Canvas, r: RectF, label: String, key: String, enabled: Boolean, glyph: String?, f: Frame) {

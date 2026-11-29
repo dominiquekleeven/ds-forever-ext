@@ -162,7 +162,7 @@ object ThirdPartyAddons {
         core = Pkg("1.11.0", "Manners-v1.11.0.zip", 3_654_185L, "20dc080b26687fd2de4a457283fd27f09c1096a6d45df2b41f8d290a1b6a03ef",
             listOf("Manners"), url = "https://mediafilez.forgecdn.net/files/9408/996/Manners-v1.11.0.zip"))
 
-    var ALL: List<Addon> = listOf(SPOKEN, QUESTIE, TOMTOM, QUESTTRAIL, MANNERS)
+    var ALL: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTIE, TOMTOM, QUESTTRAIL, MANNERS)
         internal set                                            // the off-device test swaps in its own
 
     /** "1.5 GB" / "447 MB" */
@@ -229,7 +229,7 @@ object ThirdPartyAddons {
 
     /** the core is wanted: Install pressed (and not Uninstall since); a base add-on: its choice, and not asked yet = as it is now */
     fun coreWanted(a: Addon): Boolean =
-        if (a.id == POLESTAR.id) false else if (a.base) baseChoice(a) ?: present(a, "core") else prefs?.get("${a.id}.core", false) ?: false
+        if (a.base) baseChoice(a) ?: present(a, "core") else prefs?.get("${a.id}.core", false) ?: false
     fun setCore(a: Addon, on: Boolean) {
         if (a.base) { setBaseChoice(a, on); return }
         prefs?.put("${a.id}.core", on); if (on) clearFailed(a, "core"); changed(); resume()
@@ -237,7 +237,7 @@ object ThirdPartyAddons {
     /** a base add-on's choice changed ([PolestarGuide.set]): its download starts (or stops) now, its move waits for the next start */
     fun choiceChanged(a: Addon) { if (coreWanted(a)) clearFailed(a, "core"); changed(); resume() }
     /** a base add-on not asked about yet: its package is fetched ahead (a Yes then goes in at once), never moved in */
-    fun prefetch(a: Addon, key: String): Boolean = a.id != POLESTAR.id && a.base && key == "core" && baseChoice(a) == null
+    fun prefetch(a: Addon, key: String): Boolean = a.base && key == "core" && baseChoice(a) == null
     /** the package is downloaded: wanted, or fetched ahead */
     private fun fetchWanted(a: Addon, key: String): Boolean = wanted(a, key) || prefetch(a, key)
     /** MAP'S HOOK (its Quest tracking picker): choosing an add-on that is not installed starts its install, as Install here does */
@@ -540,9 +540,6 @@ object ThirdPartyAddons {
         // the user, 2026-11-18 ("part of the DS forever startup should be maintaining/updating enabled addons"): an installed package whose
         // folder (or its .toc) was deleted from AddOns is not installed any more: downloaded again (or its kept zip) and moved in below
         repairMissing(flavorRoot)
-        runCatching { retirePolestar(flavorRoot) }
-            .onSuccess { if (it) lines.add("Polestar moved to disabled storage") }
-            .onFailure { lines.add("Polestar retirement deferred (${DependencyAddons.reasonOf(it)})") }
         runCatching { retireShortestPath(flavorRoot) }
             .onSuccess { if (it) lines.add("Shortest Path Forever moved to disabled storage") }
             .onFailure { lines.add("Shortest Path Forever retirement deferred (${DependencyAddons.reasonOf(it)})") }
@@ -847,31 +844,6 @@ object ThirdPartyAddons {
         stateJ.remove("shortestpath/core")
         val file = File(dir ?: throw IOException("missing add-on state folder"), "state.json")
         file.writeText(stateJ.toString()); stateAt = file.lastModified()
-        return true
-    }
-
-    /** Retire the two named Polestar add-ons even in a copied game folder, plus recorded package folders.
-     * SavedVariables and other unrecorded user add-ons are untouched.
-     * Recovery: move the unique disabled folder back into Interface/AddOns with WoW closed. No retention pruning. */
-    internal fun retirePolestar(flavorRoot: File): Boolean {
-        val names = (POLESTAR.core.folders + folders(POLESTAR, "core")).distinct()
-        val addons = File(flavorRoot, "Interface/AddOns")
-        if (!present(POLESTAR, "core") && names.none { File(addons, it).exists() }) return false
-        if (DependencyAddons.gameRunning()) throw Later("the game is running")
-        val disabled = File(flavorRoot, "Interface/AddOns-disabled-dsforever").apply { mkdirs() }
-        require(!java.nio.file.Files.isSymbolicLink(disabled.toPath()) &&
-            disabled.canonicalFile.parentFile == File(flavorRoot, "Interface").canonicalFile) { "linked disabled storage" }
-        for (name in names) {
-            require(name.matches(Regex("[A-Za-z0-9_-]+")) && name.startsWith("Polestar")) { "unrecognized managed Polestar folder" }
-            val source = File(addons, name)
-            if (!source.exists()) continue
-            require(source.canonicalFile.parentFile == addons.canonicalFile && !java.nio.file.Files.isSymbolicLink(source.toPath())) { "linked Polestar folder" }
-            var target = File(disabled, name)
-            var n = 2
-            while (target.exists()) target = File(disabled, "$name~${n++}")
-            moveDir(source, target, "Polestar could not be moved to disabled storage")
-        }
-        putState(POLESTAR, "core", JSONObject())
         return true
     }
 

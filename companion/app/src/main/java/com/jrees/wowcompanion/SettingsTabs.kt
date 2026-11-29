@@ -217,8 +217,8 @@ object SettingsTabs {
     /** 1.0.9 (the user: "Disable the safe path, quest trail and polestar buttons for now"): with the route modes held back, the
      *  Polestar and QuestTrail blocks are not shown (Spoken stays) */
     fun shown(b: Block): Boolean = when {
-        b == Block.ADDON_POLESTAR || b == Block.POLESTAR_TOP || b == Block.QUEST_TRACKING -> false
         b == Block.ADDON_VOICE -> VoiceModels.offered()
+        !Settings.ROUTE_MODES_ON -> b != Block.ADDON_POLESTAR && b != Block.ADDON_QUESTTRAIL
         // 2026-11-12 (the user: "remove ... quest trail from the options"): QuestTrail is never offered; a copy a player installed keeps
         // its block (its Uninstall) while it is there or on its way in
         b == Block.ADDON_QUESTTRAIL -> ThirdPartyAddons.present(ThirdPartyAddons.QUESTTRAIL, "core") ||

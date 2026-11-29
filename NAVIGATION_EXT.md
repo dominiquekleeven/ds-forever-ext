@@ -9,9 +9,14 @@
   3. `GetNextWaypoint`.
 
   It also reads manual native waypoints and corpse positions. It does not draw other-continent positions.
-- The existing compass switch and native waypoint support are unchanged. This build adds no new arrow, pathfinder, transport routing, polling loop or compass setting. A missing native quest position produces no invented goal.
+- The existing compass switch and native waypoint support are unchanged. Native quest tracking adds no pathfinder or transport routing. A missing native quest position produces no invented goal.
 - Shortest Path Forever is no longer installed, downloaded, enabled, repaired or offered in Settings. The Lua bridge no longer uses it. Its focused-route bridge and its `destination/dst2` export are removed. The app's legacy route decoder and its painter are removed.
-- TomTom stays an independent optional add-on. This build does not install it or select it as a replacement. Polestar stays retired.
+- TomTom stays an independent optional add-on. This build does not install it or select it as a replacement.
+- Polestar provides guide routes. Questie keeps its quest map information and tracker. Their installation choices are independent.
+- Existing installs enable Polestar once after this update. New installs show the Polestar prompt. Later Off choices stay Off. Use Settings > Add-ons > Polestar to change the choice.
+- Open Quests > Polestar on the bottom screen to select a guide, choose a path, or manage guide steps. In the Map room, select the Polestar row and press X to open the same menu. The controller bindings also offer Polestar menu, next step, and previous step.
+- Open Polestar settings from the bottom menu for Auto quest, Auto vendor, Auto repair, and Top screen. These controls share the existing character choices. Opening the page does not enable automation. Make changes outside combat while Polestar is connected.
+- Auto quest accepts and turns in guide quests. Auto vendor sells grey items and buys guide supplies. Auto repair repairs gear at a vendor. Top screen shows or hides Polestar windows. The page does not mirror advanced Polestar settings. Physical Thor controls and display remain unverified.
 - Ext.15 enables Blizzard's floating in-world quest-location icon and distance at companion startup through `showInGameNavigation=1`, equivalent to `/console showInGameNavigation 1`. It runs once per login or UI reload, with no polling or additional add-on. It does not alter quest-list visibility, quest focus, manual waypoints or the separate compass switch. A valid game destination is still required.
 
 ## Quest safety

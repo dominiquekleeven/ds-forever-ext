@@ -6,7 +6,7 @@ The fork adds these features:
 
 - A saved Adrenotools driver ZIP selection. It accepts Turnip, Qualcomm and other compatible packages.
 - A system-driver option.
-- Questie in place of the retired Polestar add-on.
+- Polestar and Questie add-ons together. You choose the quest guide.
 - WoW's Ctrl+R counter toggle.
 - Separate measured Game and Output FPS in the performance HUD.
 
@@ -21,7 +21,7 @@ The app installs separately as `app.dsforever.ext` (**DS Forever Ext**). The for
 
 GitHub Actions builds the APK from this source and publishes tagged prereleases. Signing material stays in repository secrets, never in source. The runtime bootstrap uses pinned revisions and verifies upstream component hashes. See [Ext build instructions](BUILDING_EXT.md).
 
-This source targets **1.0.38-ext.15**. [RELEASE_EXT.md](RELEASE_EXT.md) describes the fork behavior. Use the release page above for published APKs.
+This source targets **1.0.38-ext.16**. [RELEASE_EXT.md](RELEASE_EXT.md) describes the fork behavior. Use the release page above for published APKs.
 
 Ext.14 raises the minimum OS to **Android 13 (API 33)**. The compile SDK and target SDK stay at 36. This does not change the older Ext.13 APK.
 
@@ -30,7 +30,7 @@ Ext.14 raises the minimum OS to **Android 13 (API 33)**. The compile SDK and tar
 The sections after the divider are the upstream documentation. They stay in this file for attribution and build context. Their package name, signing identity, Polestar workflow, beta wording and release URLs describe the original app, not this fork. In particular:
 
 - The original app is `app.dsforever.companion`. This fork is `app.dsforever.ext`.
-- Polestar and its `Polestar_Nav` add-on are retired in this fork. Questie replaces them.
+- Polestar and its `Polestar_Nav` add-on stay in this fork beside Questie. Both are optional, and the guide choice is yours.
 - The game uses the `wowf` launch client, not only the `wow_classic_beta` beta client.
 - The app updater in this fork reads `dominiquekleeven/ds-forever-ext` (`BuildConfig.DSF_RELEASE_REPO`), not `Jreese702/DS-Forever`. The fork channel includes prereleases, because Ext releases are prereleases.
 

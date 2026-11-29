@@ -28,10 +28,15 @@ class PcAddonsWantTest {
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 255) }
 
     @Test fun everyManagedPinWithTheThorsWant() {
-        val wants = mapOf("questie/core" to true, "manners/core" to false)
+        val wants = mapOf("polestar/core" to true, "questie/core" to true, "manners/core" to false)
         val a = PcAddonsWant.managed(ThirdPartyAddons.ALL) { ad, k -> wants["${ad.id}/$k"] ?: false }
         val rows = (0 until a.length()).map { a.getJSONObject(it) }
-        assertFalse(rows.any { it.getString("id") == "polestar" })
+        // both quest guides: each its own row, each following its own want
+        val polestar = rows.first { it.getString("id") == "polestar" }
+        assertEquals(ThirdPartyAddons.POLESTAR.core.sha256, polestar.getString("sha256"))
+        assertEquals(ThirdPartyAddons.POLESTAR.core.tag, polestar.getString("tag"))
+        assertEquals("", polestar.getString("url"))                          // a GitHub package goes by its tag, never a URL
+        assertTrue(polestar.getBoolean("want"))
         val questie = rows.first { it.getString("id") == "questie" }
         assertEquals(ThirdPartyAddons.QUESTIE.core.sha256, questie.getString("sha256"))
         assertEquals(ThirdPartyAddons.QUESTIE.core.tag, questie.getString("tag"))

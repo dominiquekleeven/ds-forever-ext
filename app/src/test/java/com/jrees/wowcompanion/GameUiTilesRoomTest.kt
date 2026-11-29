@@ -674,6 +674,7 @@ class GameUiTilesRoomTest {
             dirF.set(ThirdPartyAddons, null)
             stateF.set(ThirdPartyAddons, JSONObject().put("polestar/core", JSONObject().put("in", ThirdPartyAddons.POLESTAR.core.tag)))
             val (r, _) = windowed()
+            Settings.polestarGuide = null    // nothing chosen yet: an earlier test's choice may still be in the prefs
             game(); settle(r)
             val nav = r.gameUis.single { it.part == GameUiSection.Part.NAVIGATION }
             assertEquals("the guide not chosen: no tile", listOf(GameUiSection.COMPASS_ID, GameUi.WM_ID), nav.tileIds())

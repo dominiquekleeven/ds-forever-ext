@@ -536,7 +536,7 @@ class ThirdPartyAddonsTest {
         assertEquals(null, ThirdPartyAddons.currentStep)
     }
 
-    // ------------------------------------------------------------------ a BASE add-on (Polestar since 2026-11-12, PolestarGuide)
+    // ------------------------------------------------------------------ a BASE add-on (Polestar and Questie, PolestarGuide)
     /** the user, 2026-11-12: "including this addon to the base install like questie and give a prompt asking players": a base add-on
      *  follows its choice (null = not asked yet), its zip carrying the project's own LICENSE / THIRD_PARTY.md at its top level */
     private var choice: Boolean? = null

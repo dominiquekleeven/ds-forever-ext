@@ -24,8 +24,8 @@ import java.io.File
 /**
  * SETTINGS > ADD-ONS AS PICTURE CARDS, off-device (the beautify pass, 2026-11-17; the user: "I REALLY REALLY love what you did with the
  * top screen settings menu with the pictures and want to do something similar to the other menus"): the room built as the host builds
- * it, the Add-ons tab's Import button over ONE row of standard tiles (Questie, TomTom, Spoken, Manners; QuestTrail only while a copy is
- * there; Polestar is retired),
+ * it, the Add-ons tab's Import button over ONE row of standard tiles (Polestar, Questie, TomTom, Spoken, Manners; QuestTrail only while
+ * a copy is there),
  * the Top screen's geometry, Top's badges, the band under the row with the ONE action first, Uninstall twice, lines that cannot act not
  * drawn, the controller's walk (A opens, the cursor stays on the card, Down into the band, B back on the card, then the tab row).
  *
@@ -207,7 +207,7 @@ class AddonTilesRoomTest {
         assertEquals(View.VISIBLE, gb.box.visibility)
         assertEquals("no heading", View.GONE, gb.heading.visibility)
         assertTrue(SettingsTabs.Group.CARDS in r.open)
-        assertEquals(listOf("questie", "tomtom", "spoken", "manners"), cards(r).cardIds())
+        assertEquals(listOf("polestar", "questie", "tomtom", "spoken", "manners"), cards(r).cardIds())
         val boxes = cardBoxes(r).values.toList()
         for (b in boxes) { assertEquals(GameUiTiles.TILE_W, b.width(), 0.5f); assertEquals(GameUiTiles.TILE_H, b.height(), 0.01f) }
         assertEquals("one row", 1, boxes.map { it.top }.distinct().size)
@@ -290,19 +290,25 @@ class AddonTilesRoomTest {
         assertEquals(listOf("core"), cards(r).bandKeys())
     }
 
-    /** Polestar is retired (commit b967b24d): the card is not in the row and no longer in the registry, so nothing can ask for it */
-    @Test fun polestarCardIsRetired() {
+    /** Polestar is back beside Questie (the user, 2026-11-29: "bring Polestar back"): its card is in the row and in the registry, and
+     *  Questie's Install leaves its own guide choice alone */
+    @Test fun polestarCardIsBackBesideQuestie() {
         val r = room()
-        assertFalse("no Polestar card", cards(r).cardIds().contains("polestar"))
-        assertFalse("no Polestar in the registry", ThirdPartyAddons.ALL.any { it.id == "polestar" })
-        assertEquals(listOf("questie", "tomtom", "spoken", "manners"), cards(r).cardIds())
+        assertTrue("a Polestar card", cards(r).cardIds().contains("polestar"))
+        assertTrue("Polestar in the registry", ThirdPartyAddons.ALL.any { it.id == "polestar" })
+        assertTrue("a base add-on", ThirdPartyAddons.POLESTAR.base)
+        assertEquals(listOf("polestar", "questie", "tomtom", "spoken", "manners"), cards(r).cardIds())
+        val guide = Settings.polestarGuide
+        ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTIE, true)
+        assertTrue(ThirdPartyAddons.coreWanted(ThirdPartyAddons.QUESTIE))
+        assertEquals("Questie leaves the guide choice alone", guide, Settings.polestarGuide)
     }
 
     /** QuestTrail: only while a copy is there, last (so it never leaves a hole); its band its Uninstall */
     @Test fun questTrailCardOnlyWhileThere() {
         installed("questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
         val r = room()
-        assertEquals(listOf("questie", "tomtom", "spoken", "manners", "questtrail"), cards(r).cardIds())
+        assertEquals(listOf("polestar", "questie", "tomtom", "spoken", "manners", "questtrail"), cards(r).cardIds())
         open(r, "questtrail")
         assertEquals(listOf("core"), cards(r).bandKeys())
         shot(r, "add_08_band_questtrail")
@@ -374,14 +380,15 @@ class AddonTilesRoomTest {
         press(r, "PADDDOWN")                                            // Import
         press(r, "PADDDOWN")                                            // the cards' row, the card nearest in x (the middle one)
         val boxes = cardBoxes(r)
+        val ids = boxes.keys.toList()
         val spoken = boxes.getValue("spoken")
-        assertEquals(spoken, r.pad.focusBox())
+        assertEquals("the middle card", boxes.getValue(ids[ids.size / 2]), r.pad.focusBox())
         shot(r, "add_14_cursor_on_card")
-        press(r, "PADDLEFT"); press(r, "PADDLEFT")
+        repeat(ids.size) { press(r, "PADDLEFT") }                       // to the row's start
         assertEquals(boxes.values.first(), r.pad.focusBox())
         press(r, "PADDLEFT")                                            // the row's end: it stays
         assertEquals(boxes.values.first(), r.pad.focusBox())
-        press(r, "PADDRIGHT"); press(r, "PADDRIGHT")
+        while (r.pad.focusBox() != spoken) press(r, "PADDRIGHT")         // along to Spoken
         assertEquals(spoken, r.pad.focusBox())
         press(r, "PAD1")
         assertEquals("spoken", cards(r).openCard)
