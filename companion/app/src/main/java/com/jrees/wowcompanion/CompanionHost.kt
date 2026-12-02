@@ -3863,7 +3863,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             if (s.startsWith("following the game's log") && LauncherHooks.pkg == null) ui.postDelayed({ setupCheck() }, 3_000L)
         } }
         tail = PlayModes.pick(PlayModes.current, PlayModes.bridgeLog, onMessage, onStatus) {
-            LogTail(follow.first(), onMessage = onMessage, onStatus = onStatus, follow = follow)
+            // issue 612: with the game closed a fresh reader reads only the old log's last part (the start screen replayed it all)
+            // (the fork has no relaunch resume: PlayGate says the game is up, launching or held by Play)
+            LogTail(follow.first(), onMessage = onMessage, onStatus = onStatus, follow = follow,
+                capBacklog = { !PlayGate.gameActiveNow() })
         }.also { it.start() }
         // m129: the combat log is no longer read (no health on the bottom); the files our older add-ons made still go
         if (!streaming) java.io.File(log).parentFile?.let { dir ->

@@ -53,7 +53,8 @@ jobs:
             --tests '*GameFpsTest' --tests '*FpsCounterTest' --tests '*PerformanceTilesRoomTest' \
             --tests '*GpuDriverMenuUiTest' --tests '*WowGpuDriverControllerTest' --tests '*StartMenuShotsTest' \
             --tests '*AddonTilesRoomTest' \
-            --tests '*PolestarSettingsTest' --tests '*PolestarTabShotsTest' --tests '*PolestarBHomeRouteTest' --tests '*PolestarStepCommandTest' \
+             --tests '*PolestarSettingsTest' --tests '*PolestarTabShotsTest' --tests '*PolestarBHomeRouteTest' --tests '*PolestarStepCommandTest' \
+             --tests '*PolestarCardLineTest' --tests '*PolestarStartedGuideTest' \
             --tests '*KeyboardRepeatShiftTest' --tests '*XInputQueueTest' --tests '*XInputHoldTest' --tests '*XInputWiringTest' \
             --tests '*GameSessionServiceTest' --tests '*WowLaunchSwitchTest' --tests '*FirstRunArtTest' \
             --tests '*CrashStateLineTest' --tests '*WowCdnStreamTest' --tests '*HomeMapControlsShotsTest' \
@@ -84,7 +85,10 @@ jobs:
             -Pkotlin.compiler.execution.strategy=in-process \
             :dsforever:testDebugUnitTest --tests '*QuestieReplacementTest' --tests '*ExtUpdateTest' \
             --tests '*AddonsReenableTest' --tests '*PolestarGuideTest' --tests '*ThirdPartyAddonsTest' \
-            --tests '*PolestarTabTest' \
+             --tests '*PolestarTabTest' \
+             --tests '*DependencyPolestarTest' --tests '*StartScreenHeapTest' \
+             --tests '*LauncherSetupHardenTest' --tests '*PauseDupTest' \
+             --tests '*BagsCursorTest' --tests '*InteractFieldKbdTest' \
             --tests '*ImportedAddonsTest' --tests '*PcAddonsWantTest' --tests '*SettingsTabsTest' \
             --tests '*PerformanceTileModelTest' --tests '*GpuDriverMenuTest' \
             --tests '*QuestieStartupTest' --tests '*DependencyQuestieTest' --tests '*AddonBackupsTest' \
@@ -104,9 +108,20 @@ jobs:
         env:
           QUESTIE_BUNDLE_ZIP: ${{ runner.temp }}/questie-bundle.zip
           TOMTOM_ZIP: ${{ runner.temp }}/TomTom-v4.4.1-release.zip
+          POLESTAR_SRC: ${{ runner.temp }}/polestar-source/Polestar
+          POLESTAR_BUNDLE_ZIP: ${{ runner.temp }}/polestar.zip
         run: |
           python3 -m venv "$RUNNER_TEMP/lua-tests"
           "$RUNNER_TEMP/lua-tests/bin/pip" install 'lupa==2.6'
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/polestar.zip" \
+            'https://github.com/fitzforge/polestar/releases/download/v0.4.4.2/Polestar-0.4.4.2.zip'
+          echo "def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec  $RUNNER_TEMP/polestar.zip" | sha256sum --check
+          python3 -m zipfile -e "$RUNNER_TEMP/polestar.zip" "$RUNNER_TEMP/polestar-source"
+          test -s "$POLESTAR_SRC/Polestar.toc"
+          "$RUNNER_TEMP/lua-tests/bin/python" -B companion/tools/test_polestar_package.py
+          "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_polestar_tab.py
+          "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_polestar_step.py
+          "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_polestar_skip.py
           "$RUNNER_TEMP/lua-tests/bin/python" companion/tools/test_questie_replacement.py
           "$RUNNER_TEMP/lua-tests/bin/python" -B companion/tests/test_game_fps.py
           test -s "$QUESTIE_BUNDLE_ZIP"
@@ -124,7 +139,7 @@ jobs:
           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_ltrt_stancebar.py
           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_prof_gather.py
           python3 -B tools/test_performance_hud_horizontal.py
-          # The old HUD-switch script expects Polestar windows; Ext's Questie retirement checks replace that assumption.
+          "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_hud_switches.py
           for test in test_controller_situations test_chooser_grid test_realm_key test_roombar_mirror test_combat_top_flag test_pad_order test_map_stale_pend test_aura_container; do
             "$RUNNER_TEMP/lua-tests/bin/python" -B "tools/$test.py"
           done

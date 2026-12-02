@@ -12,7 +12,7 @@
 - The existing compass switch and native waypoint support are unchanged. Native quest tracking adds no pathfinder or transport routing. A missing native quest position produces no invented goal.
 - Shortest Path Forever is no longer installed, downloaded, enabled, repaired or offered in Settings. The Lua bridge no longer uses it. Its focused-route bridge and its `destination/dst2` export are removed. The app's legacy route decoder and its painter are removed.
 - TomTom stays an independent optional add-on. This build does not install it or select it as a replacement.
-- Polestar provides guide routes. Questie keeps its quest map information and tracker. Their installation choices are independent.
+- Polestar 0.4.4.2 provides guide routes. Questie keeps its quest map information and tracker. Their installation choices are independent.
 - Existing installs enable Polestar once after this update. New installs show the Polestar prompt. Later Off choices stay Off. Use Settings > Add-ons > Polestar to change the choice.
 - Open Quests > Polestar on the bottom screen to select a guide, choose a path, or manage guide steps. In the Map room, select the Polestar row and press X to open the same menu. The controller bindings also offer Polestar menu, next step, and previous step.
 - Open Polestar settings from the bottom menu for Auto quest, Auto vendor, Auto repair, and Top screen. These controls share the existing character choices. Opening the page does not enable automation. Make changes outside combat while Polestar is connected.

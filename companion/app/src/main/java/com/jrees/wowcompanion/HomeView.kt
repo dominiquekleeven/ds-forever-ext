@@ -2392,7 +2392,7 @@ class HomeView(
     private fun cardHeight(): Float = when {
         homeCard() == null -> 0f                                                          // b125: no focused quest, no card
         HomeSettings.questMin ->                                                             // b125: minimized (the kit's height)
-            UiKit.questCardHeight(homeCard(), UiKit.CARD_HOME_SCALE, collapsed = true)
+            UiKit.questCardHeight(homeCard(), UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = true)   // ps7: + its one line
         else -> UiKit.questCardHeight(homeCard(), UiKit.CARD_HOME_SCALE)
     }
     private var laidCardH = -1f
@@ -4250,12 +4250,12 @@ class HomeView(
             // with the room they have (UI Art), so no half line peeks
             val q = homeCard()
             val folded = HomeSettings.questMin &&
-                h <= UiKit.questCardHeight(q, UiKit.CARD_HOME_SCALE, collapsed = true) + 0.5f
+                h <= UiKit.questCardHeight(q, UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = true) + 0.5f
             // q64 (the user, 2026-11-17: "I didnt want the rewards on the quests in the home page ... showing the Icon for if there is a
             // usable quest Item"): no reward line; the quest's item at the card's right edge, redrawn while its cooldown runs
             if (!cardHidden) UiKit.questCard(c, RectF(0f, 0f, w, h), q, scale = UiKit.CARD_HOME_SCALE,
                 bgAlpha = if (cardOverMap()) lerp(UiKit.CARD_OVER_MAP_ALPHA.toFloat(), 255f, plate).toInt() else 255,
-                collapsed = folded, itemButton = true)
+                collapsed = folded, itemButton = true, keepLine = true)
             if (!cardHidden && q?.item?.let { QuestItem.Cd.left(it.id) > 0.0 } == true) postInvalidateDelayed(250L)
             val n = noteText
             if (n != null && System.currentTimeMillis() < noteUntil) {

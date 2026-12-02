@@ -1,5 +1,21 @@
 # 1.0.0 Source Snapshot
 
+## Ext.17 Polestar package pin
+
+Polestar downloads from its official release at setup. It is not bundled in the APK.
+
+| Field | Value |
+| --- | --- |
+| Repository | `fitzforge/polestar` |
+| Tag | `v0.4.4.2` |
+| Asset | `Polestar-0.4.4.2.zip` |
+| Bytes | `96185201` |
+| SHA-256 | `def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec` |
+
+The official release published this checksum on 1 December 2026. A local download matched it on 2 December 2026. The installer keeps the package's license files and SavedVariables. This record does not claim a hardware compatibility test.
+
+## Original upstream snapshot
+
 Prepared 2026-10-13 from the user's signed-off integration candidate
 0be925c14f9c (MD5 d4e377b9ef7e667cb2a3d0f407140584, reported revision d7ed255f).
 File-only export: no inherited Git objects, branches, reflogs or history.

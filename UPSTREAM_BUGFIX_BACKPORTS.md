@@ -1,5 +1,25 @@
 # Selected upstream bugfixes
 
+## Ext.17 candidate
+
+This candidate adds selected changes from upstream v1.0.43 through v1.0.45. It is not a full upstream merge.
+
+| Group | Upstream commits | Scope |
+| --- | --- | --- |
+| Start-screen memory | `dca20feb` | Bound the NPC kind cache. Limit a fresh old-log read while the local game is closed. Keep full reads for a running or starting game. |
+| Add-on installation | `4b5ec6ec`, `58953133` | Sync staged files before replacement. Repair damaged bundled files at Play. Check third-party files after replacement. Keep rollback and diagnostic checks. |
+| Bags cursor | `7c4430b7` | Reconcile predictions against the grid move counter, not the general report counter. Drop stale predictions after a bounded wait. |
+| Send Mail text | `76c64904` | Commit typed text before field changes or Send. Keep voice-page cancellation separate. Refuse Send while a field remains open. |
+| Polestar guide and cards | `645060af`, `82f79588`, `c13f7f45`, `be8193ff`, selected `6fffae33` | Advance completed guides when the next guide fits the player. Keep clear step text and look-back controls. Adapt the bridge and top-screen window handling to the new package. |
+
+Polestar's official package is `Polestar-0.4.4.2.zip`, tag `v0.4.4.2`, 96,185,201 bytes. Its SHA-256 is `def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec`. The package downloads at setup. It is not bundled in the APK.
+
+Keep the Ext.16 bottom-screen Polestar settings and character choices. Keep Questie, native AH, manual waypoints, driver choices, frame defaults, and logout-only serialization. Do not add upstream's continuous Polestar progress mirror or its exit rewrite.
+
+Validation passed: 872 JVM tests with no failures or skips, plus 30 Lua and source-check scripts. See [the validation record](UPSTREAM_EXT17_VALIDATION.md) for results and limits. The release workflow checks the signed APK before publication. Recovery: `/home/apc/infra/backups/ds-ext-upstream-five-20261202T161113Z/RECOVERY.md`.
+
+## Earlier backports
+
 This table records the upstream bugfix groups that Ext carries. The commit hashes and
 scope limits are exact.
 

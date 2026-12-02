@@ -78,4 +78,6 @@ Give the `init` script to every test job. `tools/test_ci_workflow.py` asserts th
 
 The workflow runs driver import and selection tests, independent FPS measurement and counter-action tests, Questie migration and menu tests, Ext version and update tests, Lua 5.1 compilation and the add-on manifest check. It also checks APK signing, package identity, runtime archive hashes, required native libraries, post-R8 native callbacks and the upstream game-art exclusion gate.
 
+Ext.17 also checks the selected memory, installer, Bags, and mail fixes. The Polestar checks download the exact pinned official package and verify its SHA-256. `POLESTAR_SRC` points to its unpacked `Polestar` folder. `POLESTAR_BUNDLE_ZIP` points to its ZIP. These checks cover the guide API names and the bottom-screen settings bridge. The package is a test input, not an APK asset.
+
 These checks do not prove that a driver or the game works on an AYN Thor. Test on hardware before treating a build as stable. See [test instructions](RELEASE_EXT.md).

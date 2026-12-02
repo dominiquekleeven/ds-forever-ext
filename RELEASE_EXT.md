@@ -2,7 +2,18 @@
 
 Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an official upstream release.
 
-This version is **1.0.38-ext.16**, version code **1536**. Install it over the existing Ext app without uninstalling or clearing data. The sections below retain earlier release history.
+This version is **1.0.38-ext.17**, version code **1537**. Install the signed release over the existing Ext app without uninstalling or clearing data. The sections below retain earlier release history.
+
+### Ext.17 selected fixes and Polestar update
+
+- Bound the map's NPC kind cache. Limit an old-log replay when the game is closed. Keep the existing read path for a running or starting game.
+- Sync staged add-on files before replacement. Repair damaged bundled files at Play. Check third-party files after installation and restore the old folders if the check fails.
+- Fix Bags cursor jumps during fast D-pad input. Commit Send Mail text before field changes or Send. Keep voice-page cancellation separate.
+- Update Polestar from 0.2.5 to official 0.4.4.2. Verify its package size and SHA-256. Keep SavedVariables and the user's installation choice. Move only recorded obsolete package folders to backup.
+- Update guide progression, step cards, and look-back controls. Minimized Home cards keep one action or objective line. Keep the bottom-screen guide menu and common settings. Opening settings does not enable automation. Keep combat and missing-add-on guards.
+- Keep Questie, native AH, manual waypoints, the native compass, driver choices, frame defaults, and logout-only serialization. Do not add a continuous Polestar progress mirror.
+- Companion set 437 installs the changed bridge at the next full game launch. Close WoW fully before that launch. Do not uninstall or clear app data.
+- Local checks passed: 872 JVM tests with no failures or skips, plus 30 Lua and source-check scripts. The Polestar package and API checks use the verified official release. The release workflow checks the signed APK before publication. Physical Thor gameplay remains unverified. See [the validation record](UPSTREAM_EXT17_VALIDATION.md).
 
 ### Ext.16 Polestar and bottom-screen settings
 

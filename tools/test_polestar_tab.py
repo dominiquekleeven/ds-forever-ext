@@ -12,8 +12,8 @@ picks: every recommended option of design_polestar): Map.lua's WC.pg, the REAL f
 - the docs: pguide always (its st / tabs only while the tab is open), pglist / pgsteps / pgstep / pgroute while open; a secret value
   (the stub's issecretvalue) is left out and the line still goes; statuses d / s / l / u / k; outlevelled; a waiting route;
 - 38 then 0-11 as before (the automation mask, the row's word, Skip / Previous);
-- THE PIN GUARD: every Engine / Guides name WC.pg uses is defined in the pinned Polestar source (E:/wow-build/polestar-src, v0.2.5 =
-  ThirdPartyAddons' pin), so a pin bump that renames one fails here.
+- The pin guard checks every Engine and Guides name against Polestar 0.4.4.2.
+  Set POLESTAR_SRC to the unpacked Polestar folder. CI supplies the verified official package.
 """
 import json
 import os
@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wowstub import boot, docs, nsent, SRC      # noqa: E402
 
 POLESTAR_SRC = os.environ.get("POLESTAR_SRC", r"E:/wow-build/polestar-src/Polestar")
+POLESTAR_VERSION = "0.4.4.2"
 
 FAKE = r'''
 CALLS = {}
@@ -317,7 +318,7 @@ def run():
     L.execute('tick(1)')
     d = last(L, "pguide", n0)
     chk("pguide (pg1) at the first second: the guide, its stamp, zone, levels, step 4 of 12, progress 3/12",
-        d is not None and d["v"] == "pg2" and d["have"] is True and d["gs"] == hstamp(ELW) and d["t"] == "Elwynn Forest"
+        d is not None and d["v"] == "pg4" and d["have"] is True and d["gs"] == hstamp(ELW) and d["t"] == "Elwynn Forest"
         and d["z"] == "Elwynn Forest" and d["zm"] == 1429 and d["lo"] == 1 and d["hi"] == 10 and d["s"] == 4 and d["l"] == 4
         and d["n"] == 12 and d["dn"] == 3 and d["tt"] == 12)
     chk("... closed: no statuses, no tabs, no list", "st" not in d and "tabs" not in d and not docs(L, n0, "pglist"))
@@ -709,6 +710,81 @@ def run():
     N.execute('tick(1); tick(1); NOW = NOW + 30; tick(1)')
     chk("... said once: no doc after that", docs(N, n0, "pguide") == [])
 
+    # Check automatic guide changes with the API shape used by Polestar 0.4.
+    CARRY = r"""
+        DONEG = {}
+        local E = Polestar.Engine
+        local state0 = E.GetGuideState
+        E.GetGuideState = function(id) if DONEG[id] then return "done", 1, 1 end; return state0(id) end
+        E.GuideEnded = function(id) return DONEG[id] == true end
+        E.NextGuide = function(id) local gd = GUIDES[id]; return gd and gd.next or nil end
+        E.StartNext = function(id)
+            local nx = E.NextGuide(id); if not nx then return false end
+            CALLS[#CALLS + 1] = "StartNext(" .. id .. ")"
+            TABS[ACTIVE] = { id = nx }; Polestar.Fire("GUIDE_CHANGED", nx); return true
+        end
+        function ACTIVEID() return TABS[ACTIVE] and TABS[ACTIVE].id end
+    """
+
+    def carry(pre, run_ticks=True):
+        runtime = fresh(CARRY + pre)
+        runtime.execute('CALLS = {}')
+        if run_ticks:
+            runtime.execute('tick(1); NOW = NOW + 1; tick(1)')
+        return runtime
+
+    L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true' % (WF, WF))
+    chk("pg3: a completed guide starts its next guide", "StartNext(%s)" % WF in calls(L)
+        and L.eval('ACTIVEID()') == "forever/alliance/20-30/redridge")
+    chk("pg3: the summary identifies the new guide", last(L, "pguide", 0).get("v") == "pg4"
+        and last(L, "pguide", 0).get("t") == "Redridge")
+    L = carry('')
+    chk("pg3: a guide in progress stays selected", calls(L) == [] and L.eval('ACTIVEID()') == ELW)
+    L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; COMBAT = true' % (WF, WF))
+    chk("pg3: combat prevents an automatic guide change", calls(L) == [])
+    L.execute('COMBAT = false; NOW = NOW + 20; tick(1)')
+    chk("pg3: a completed guide continues after combat", "StartNext(%s)" % WF in calls(L))
+    L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true' % (WF, WF), False)
+    L.execute('pcall(WowCompanion.pg.picked, Polestar.Engine, "%s"); tick(1); NOW = NOW + 20; tick(1)' % WF)
+    chk("pg3: a completed guide selected by the player stays selected", calls(L) == [])
+
+    BETWEEN = r"""
+        NG_N, SG_N = 0, 0
+        ZONE = "Westfall"
+        Polestar.Compat.GetZoneText = function() return ZONE end
+        local E, G = Polestar.Engine, Polestar.Guides
+        E.NextGuide = function(id)
+            NG_N = NG_N + 1
+            local gd = GUIDES[id]; if not (gd and gd.next) then return nil end
+            if id == "%s" and LEVEL < 20 then return nil end
+            return gd.next
+        end
+        G.Suggestions = function()
+            SG_N = SG_N + 1
+            return { LEVEL >= 20 and "forever/alliance/20-30/redridge" or "%s" }
+        end
+        G.Suggest = function() return G.Suggestions()[1] end
+        G.Levels = function(g) return g.minLevel, g.maxLevel end
+    """ % (WF, WF)
+    pre = 'TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; LEVEL = 19' % (WF, WF)
+    L = carry(BETWEEN + pre)
+    chk("pg4: wait while the next guide is above the player level", calls(L) == [])
+    L.execute('LEVEL = 20; fire("PLAYER_LEVEL_UP", 20); tick(1); NOW = NOW + 1; tick(1)')
+    chk("pg4: start the next guide when its level fits", calls(L) == ["StartNext(%s)" % WF])
+    d = last(L, "pguide", 0)
+    chk("pg4: report the guide start", d.get("as") == "Redridge" and isinstance(d.get("an"), int))
+    L.execute('NOW = NOW + 120; tick(1)')
+    chk("pg4: expire the guide-start notification", "as" not in last(L, "pguide", 0))
+    L = carry(BETWEEN + pre)
+    L.execute('for i = 1, 10 do fire("PLAYER_LEVEL_UP", 19); tick(1) end; for i = 1, 40 do NOW = NOW + 15; tick(1) end')
+    chk("pg4: repeated events have a bounded retry count", calls(L) == [] and L.eval('NG_N') <= 3 and L.eval('SG_N') <= 3)
+    L = carry(BETWEEN + pre)
+    L.execute('COMBAT = true; LEVEL = 20; fire("PLAYER_LEVEL_UP", 20); NOW = NOW + 20; tick(1)')
+    chk("pg4: a level-up waits during combat", calls(L) == [])
+    L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); tick(1)')
+    chk("pg4: a pending guide starts after combat", calls(L) == ["StartNext(%s)" % WF])
+    chk("pg4: keep the player's guide-end setting", L.eval('#SETS') == 0)
+
     # ---- THE PIN GUARD: every Engine / Guides / namespace name WC.pg calls is in the pinned source
     sec = SRC["maproom"]
     a0 = sec.index("-- ---------------------------------------------------------------- POLESTAR TAB (pg1)")
@@ -728,7 +804,7 @@ def run():
         comp = sorted(set(re.findall(r"\bC\.([A-Z][A-Za-z]+)", sec)))
         miss += [n for n in comp if not re.search(r"function Compat\.%s\b" % n, src_ns)]
         chk("pin guard: Engine %s, Guides %s, ns %s all defined in the pinned Polestar (missing: %s)" % (eng, gui, nsn, miss), not miss)
-        chk("pin guard: the source is v0.2.5 (ThirdPartyAddons' pin)", "0.2.5" in read("Polestar.toc"))
+        chk("pin guard: the source is v%s (ThirdPartyAddons' pin)" % POLESTAR_VERSION, POLESTAR_VERSION in read("Polestar.toc"))
     else:
         print("skip pin guard: no Polestar source at %s" % POLESTAR_SRC)
 

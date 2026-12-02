@@ -85,6 +85,19 @@ class ParallelReleaseTest(unittest.TestCase):
             self.assertIn(f"--tests '*{name}'", JOBS["tests"])
         self.assertIn("BOOT_SPLASH_SHOTS_DIR: ${{ runner.temp }}/ds-ext-menu-shots", JOBS["tests"])
 
+    def test_selected_backports_and_polestar_pin_stay_in_release_gates(self):
+        for name in ("StartScreenHeapTest", "LauncherSetupHardenTest", "PauseDupTest",
+                     "BagsCursorTest", "InteractFieldKbdTest", "DependencyPolestarTest",
+                     "PolestarCardLineTest", "PolestarStartedGuideTest"):
+            self.assertIn(f"--tests '*{name}'", JOBS["tests"])
+        for script in ("test_polestar_tab.py", "test_polestar_step.py", "test_polestar_skip.py"):
+            self.assertIn(f"tools/{script}", JOBS["tests"])
+        self.assertIn("Polestar-0.4.4.2.zip", JOBS["tests"])
+        self.assertIn("def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec", JOBS["tests"])
+        self.assertIn('test -s "$POLESTAR_SRC/Polestar.toc"', JOBS["tests"])
+        self.assertIn("companion/tools/test_polestar_package.py", JOBS["tests"])
+        self.assertIn("tools/test_hud_switches.py", JOBS["tests"])
+
 
 if __name__ == "__main__":
     unittest.main()

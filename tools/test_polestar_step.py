@@ -4,7 +4,7 @@ Runs Map.lua's WC.pstep section under a stubbed Polestar Engine (read only):
 - a waypoint: the step with m / x / y (0..1);
 - no waypoint but a current step (a talk / use / train goal): t / g / q / nl, no none, no m;
 - no guide (no current step): none;
-- review: a done step (no focus) -> none; a quest only from an open goal; a gated Class guide's live step -> none;
+- A completed step keeps the live card with a look-back mark. An empty guide has no card.
 - the 1 s ticker sends each of them (doc tag ps4) without an error, and WC.pstep.last carries no location for an nl step;
 - ps4 (the user, 2026-11-11: "Okay now I actually do have a polestar objective that is not in my bag and not telling me where to go"):
   the waypoint's world spot (wx, wy, c); a waypoint in Polestar's Era map frame (f = "e") turned into the live frame by Polestar's own
@@ -79,7 +79,7 @@ def run():
         and d.none is None)
     tick()
     s = said()
-    chk("... sent as ps6 (pk1) with its stamp", s is not None and s.type == "pstep" and s.v == "ps6" and s.b == 12345 and s.m == 1429)
+    chk("... sent as ps8 with its stamp", s is not None and s.type == "pstep" and s.v == "ps8" and s.b == 12345 and s.m == 1429)
 
     # ps4: the waypoint's world spot (map 2521, 54 / 39 -> world (1610, 460), continent 1)
     M.execute('''
@@ -124,7 +124,7 @@ def run():
         ok = False
         print("  tick error:", e)
     s = said()
-    chk("... the ticker sends it without an error", ok and M.eval("#SAID") == n + 1 and s.nl is True and s.v == "ps6" and s.m is None)
+    chk("... the ticker sends it without an error", ok and M.eval("#SAID") == n + 1 and s.nl is True and s.v == "ps8" and s.m is None)
     last = M.eval("WC.pstep.last")
     chk("... WC.pstep.last has no location (the compass shows no Polestar point)", last.nl is True and last.m is None and last.none is None)
 
@@ -146,7 +146,11 @@ def run():
         IDX = 2
     ''')
     d = read()
-    chk("a done step (no focus): none, no stale quest", d.none is True and d.q is None and d.nl is None)
+    chk("a completed step keeps the live card and look-back mark", d.none is None and d.q == 77 and d.nl is True
+        and d.lb == 2 and d.t == "Train at Kandris")
+    M.execute('VIEWS[4] = nil')
+    chk("no live view clears the card", read().none is True)
+    M.execute('VIEWS[4] = { title = "Train at Kandris", focus = 1, live = 4, goals = { { t = "talk", text = "Talk to Kandris", status = "active" } } }')
     # a focus group but every goal closed: never a done goal's quest
     M.execute('''
         VIEWS[6] = { title = "Odd", status = "current", focus = 1, current = 1, goals = {
@@ -185,7 +189,7 @@ def run():
         and d.k == "accept")
     tick()
     s = said()
-    chk("... sent with the item (ps4, doc tag ps6)", s.v == "ps6" and s.it == 20310 and s.ih is True)
+    chk("... sent with the item (doc tag ps8)", s.v == "ps8" and s.it == 20310 and s.ih is True)
     n = M.eval("#SAID")
     M.execute("T = 4; COUNT = {}")
     tick()
@@ -201,6 +205,21 @@ def run():
     ''')
     d = read()
     chk("... a talk goal with an item field: no it (only an accept)", d.it is None and d.ih is None)
+
+    M.execute('''
+        VIEWS[10] = { title = "Fennick Ashgrove", focus = 1, current = 1, goals = {
+            { t = "accept", text = "Accept A Cloak of Wolf Fur", npcName = "Fennick Ashgrove",
+              subjectKind = "quest", subject = "A Cloak of Wolf Fur", status = "active" } } }
+        WP = nil; IDX = 10
+    ''')
+    d = read()
+    chk("ps7: an accept card names its quest and NPC", d.a == "Accept from Fennick Ashgrove" and d.qt == "A Cloak of Wolf Fur")
+    M.execute('VIEWS[10].goals[1].t = "turnin"')
+    chk("ps7: a turn-in card names its NPC", read().a == "Turn in to Fennick Ashgrove")
+    M.execute('VIEWS[10].goals[1] = { t = "kill", text = "Kill Cave Yeti", status = "active", progress = { cur = 3, max = 10 } }')
+    chk("ps7: a counted objective keeps its progress", read().a == "Kill Cave Yeti 3/10")
+    M.execute('VIEWS[10].goals[1].text = "Kill Cave Yeti 3/10"')
+    chk("ps7: do not repeat an existing progress count", read().a == "Kill Cave Yeti 3/10")
 
     # ps4: the pick tell (pad row pnav 38, then 8 / 9) and its time-out
     src2 = src[src.index("WC.pnav = {"):src.index("function WC.pnav.api()")]

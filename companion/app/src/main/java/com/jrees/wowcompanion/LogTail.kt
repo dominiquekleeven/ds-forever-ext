@@ -31,6 +31,10 @@ class LogTail(
     /** the logs to follow (LogFollow), the first read first; null = DEFAULT_PATH's pair (GameNative + WoW Forever's usual folder).
      *  The private share passes the ONE log GameLocator found on the device (Home, 2026-10-02: no hard-coded paths there). */
     follow: List<String>? = null,
+    /** issue 612: a fresh reader (no place to go on from) starts at the log's last [MAX_READ] while this says so - the host's "the game
+     *  is closed": the start screen's log is the LAST session's, never read whole again. Asked on this reader's thread; by default
+     *  never (from byte 0, as before) */
+    private val capBacklog: () -> Boolean = { false },
 ) : LogSource {
     /** the log being read: DEFAULT_PATH follows whichever game wrote last (LogFollow); any other path is read as given */
     private var path = initialPath
@@ -47,6 +51,8 @@ class LogTail(
     @Volatile private var bytesFed = 0L
     @Volatile private var lastFedAt = 0L
     private var running = false
+    /** no byte read from this log yet: the first plain read decides where it starts ([freshStart]); a follow switch sets it again */
+    private var fresh = true
 
     /** the WCB1 parser (Wcb1Assembler: shared with Streaming's bridge copy of the PC's log) */
     private val docs = Wcb1Assembler(onMessage, onStatus)
@@ -105,7 +111,7 @@ class LogTail(
         val next = LogFollow.pick(path, mt)
         if (next == path) return
         path = next
-        offset = 0; carry = ""; byteCarry = Utf8Cut.EMPTY; docs.reset()
+        offset = 0; carry = ""; byteCarry = Utf8Cut.EMPTY; docs.reset(); fresh = true
         reclaimedTo = -1; reclaimAt = 0
         onStatus("following the game's log: ${if (next == DEFAULT_PATH) "GameNative" else "WoW Forever"}")
         android.util.Log.i("WCLOG", "following $next (mtimes $mt)")
@@ -244,6 +250,15 @@ class LogTail(
         val f = File(path)
         if (!f.exists()) { onStatus("waiting for game"); return }
         val len = f.length()
+        // issue 612: a fresh reader with no place to go on from, the game closed, starts at the old log's last part (the root reader's
+        // own cap): the start screen replayed the whole last session from byte 0 and filled the Java heap
+        if (fresh) {
+            fresh = false
+            if (offset == 0L) {
+                val at = freshStart(len, capBacklog())
+                if (at > 0L) { offset = at; carry = ""; byteCarry = Utf8Cut.EMPTY; android.util.Log.i("WCLOG", "the game is closed: the old log's last ${len - at} bytes only") }
+            }
+        }
         if (len < offset) {                       // client relaunched: file truncated
             offset = 0; carry = ""; byteCarry = Utf8Cut.EMPTY; docs.reset()
             onStatus("client restarted, resyncing")
@@ -375,6 +390,8 @@ class LogTail(
         // buffer, a 16 MB string and more copies per poll; every GC froze the screen. 1 MB a poll (50 ms polls still read 20 MB/s), and
         // the start's backlog is the log's last 1 MB
         const val MAX_READ = 1L * 1024 * 1024
+        /** issue 612, pure: where a fresh reader of a [len]-byte log starts - its last [MAX_READ] when [capBacklog], else byte 0 */
+        fun freshStart(len: Long, capBacklog: Boolean): Long = if (capBacklog) (len - MAX_READ).coerceAtLeast(0L) else 0L
         /** a root read longer than this is a hang: the shell is killed and re-opened (an 8 MB read takes well under a second) */
         const val READ_TIMEOUT_MS = 3_000L
         // The install lives INSIDE the container's private storage, not on /sdcard. It was moved

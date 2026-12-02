@@ -882,11 +882,21 @@ hub.hmSet = hmSet               -- for the harness
 -- every 0.25 s while hidden (cheap: a name each), and the full look every 5 s for any other; Off gives back every frame ever touched,
 -- re-parented or not, and the hooks pass everything through. Alpha only: nothing of Polestar's code, settings, Show / Hide or parents.
 -- A protected frame (the QoL secure buttons) gets no SetAlpha hook (none of Polestar's code fades them); the 0.25 s look keeps it 0.
+-- hub83 THE TARGET LIST NEVER POPS UP (the user, 2026-11-30: "There is another polestar thing that sometimes pops up with a list of my
+-- current objectives and then it resides. It looks like it was near the same place as those portraits"): the target list's rows
+-- (PolestarTargetRow1.., QoL/Buttons.lua newRow: each a step target's name and count) and its mark (PolestarTargetAnchor), both on
+-- UIParent, so they fall outside PolestarUIParent. A row is a secure button (no SetAlpha hook) that Polestar repaints at its own opacity
+-- (paintLook -> applyAlpha, TL.paintLooks at every fight's start and end, a hover), and the rows and the mark are made when first needed:
+-- neither name was in NAMES, so only the 5 s look put them back to 0 and the list showed for up to 5 s. Now the 0.25 s look keeps every
+-- row (by its number, up to TROWS) and the mark at 0, as it does NAMES' secure buttons (alpha only, so in a fight too); the mouse stays
+-- hub72's (a protected one only out of combat), and Off gives each its alpha back (touched). Never Show / Hide, nothing of Polestar's
+-- settings or saved data.
 hub.ps = { hidden = nil, hooked = {}, touched = {}, want = {}, busy = false,
            NAMES = { "PolestarGuideFrame", "PolestarNavArrow", "PolestarTransitAlert", "PolestarRareToast", "PolestarMenu",
                      "PolestarCopy", "PolestarPadHints", "PolestarPadRing", "PolestarReport", "PolestarRouteChoice", "PolestarWelcome",
                      "PolestarOptions", "PolestarPicker", "PolestarFlightTimer", "PolestarInstanceTracker", "PolestarQuestItemButton",
-                     "PolestarHearthButton", "PolestarTargetButton", "PolestarTravelButton", "PolestarStepButton" } }
+                     "PolestarHearthButton", "PolestarTargetButton", "PolestarTravelButton", "PolestarStepButton",
+                     "PolestarTargetAnchor" } }                -- hub83: the target list's mark
 function hub.psTop(fr)
     if type(fr) ~= "table" or type(fr.GetObjectType) ~= "function" or type(fr.SetAlpha) ~= "function" then return false end
     local okP, parent = pcall(fr.GetParent, fr)
@@ -931,18 +941,26 @@ function hub.psHide(fr)
     local ok, a = pcall(fr.GetAlpha, fr)
     if not ok or type(a) ~= "number" or a > 0.01 then hub.psZero(fr) end
 end
+hub.ps.TROWS = 40
+local function psQuickOne(fr)
+    local P = hub.ps
+    if fr == nil then return end
+    if P.touched[fr] then
+        local ok, a = pcall(fr.GetAlpha, fr)
+        if ok and type(a) == "number" and a > 0.01 then hub.psZero(fr) end
+    elseif hub.psTop(fr) then
+        hub.psHide(fr)
+        pcall(hub.psMouseTree, fr)                    -- hub72: a window made since the last look (the welcome) lets touches through at once
+    end
+end
 function hub.psQuick()
     local P = hub.ps
     if not P.hidden then return end
-    for _, name in ipairs(P.NAMES) do
-        local fr = _G[name]
-        if P.touched[fr] then
-            local ok, a = pcall(fr.GetAlpha, fr)
-            if ok and type(a) == "number" and a > 0.01 then hub.psZero(fr) end
-        elseif hub.psTop(fr) then
-            hub.psHide(fr)
-            pcall(hub.psMouseTree, fr)                -- hub72: a window made since the last look (the welcome) lets touches through at once
-        end
+    for _, name in ipairs(P.NAMES) do psQuickOne(_G[name]) end
+    for i = 1, P.TROWS do                                       -- hub83: the target list's rows (made in order, 1..n)
+        local fr = _G["PolestarTargetRow" .. i]
+        if fr == nil then break end
+        psQuickOne(fr)
     end
 end
 function hub.psApply()

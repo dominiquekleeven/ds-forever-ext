@@ -484,6 +484,22 @@ def main():
     G4.ROWS.uisw(None, SW4.PS_HIDE)
     L4.execute("FADE(GF, 0, 1)")
     chk("hub36: on again: the hooks still hold (%s)" % G4.GF.alpha, G4.GF.alpha == 0)
+    # Polestar 0.4 creates secure target-list rows after the guide window.
+    L4.execute('''
+        TARGET1 = CreateFrame("Button", "PolestarTargetRow1", UIParent); TARGET1.prot = true; TARGET1:SetAlpha(0.9)
+        TARGET2 = CreateFrame("Button", "PolestarTargetRow2", UIParent); TARGET2.prot = true; TARGET2:SetAlpha(0.8)
+        MARK = CreateFrame("Button", "PolestarTargetAnchor", UIParent); MARK:SetAlpha(1)
+    ''')
+    quick()
+    chk("hub83: the next quick check hides new target rows and their anchor",
+        G4.TARGET1.alpha == 0 and G4.TARGET2.alpha == 0 and G4.MARK.alpha == 0)
+    L4.execute('function InCombatLockdown() return true end; TARGET1:SetAlpha(1); TARGET2:SetAlpha(1)')
+    quick()
+    chk("hub83: a combat repaint cannot keep the target rows visible", G4.TARGET1.alpha == 0 and G4.TARGET2.alpha == 0)
+    G4.ROWS.uisw(None, SW4.PS_SHOW)
+    chk("hub83: Top screen restores the target rows and anchor",
+        G4.TARGET1.alpha > 0 and G4.TARGET2.alpha > 0 and G4.MARK.alpha > 0)
+    chk("hub83: hiding target rows never calls Hide", G4.CALLS.hide == 0)
     # hub72 HIDDEN POLESTAR IGNORES TOUCHES (the user, 2026-11-20: "Also make it ignore touches"): while hidden, every hidden top-level
     # Polestar frame and every frame under it takes no click / motion input, kept in memory and given back exactly at Off; protected
     # frames only out of combat; later windows (the welcome) and Polestar's own EnableMouse calls caught; nothing of PolestarDB written

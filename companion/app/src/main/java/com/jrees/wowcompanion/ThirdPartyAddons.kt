@@ -95,7 +95,7 @@ object ThirdPartyAddons {
     /**
      * POLESTAR (fitzforge/polestar, GPL-3.0-only; Polestar_Nav's .toc GPL-3.0-or-later; Map's "Quest tracking: Polestar"): walking
      * routes to the quest goals (Shortest Path Forever's router). One package, every folder with a .toc at its top level in (Polestar,
-     * Polestar_Nav, the guides, the databases, the names); the recorder zip is not taken. v0.2.5, read 2026-10-17.
+     * Polestar_Nav, the guides, the databases, the names); the recorder zip is not taken. v0.4.4.2, verified 2026-12-02.
      * BASE INSTALL since 2026-11-12 (the user: "Lets start including this addon to the base install like questie and give a prompt"):
      * [Addon.base], switched by [PolestarGuide] (the launcher's prompt, Settings > Add-ons, Quest tracking). Still downloaded from the
      * project's own release (pinned tag, size and sha256), NEVER inside our APK (GPL-3.0: we do not redistribute it); its licence and
@@ -103,9 +103,13 @@ object ThirdPartyAddons {
      */
     val POLESTAR = Addon(
         id = "polestar", title = "Polestar", what = "Walking routes to your quest goals (Shortest Path Forever's router)", by = "fitzforge",
-        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.2.5",
-        core = Pkg("v0.2.5", "Polestar-0.2.5.zip", 38_112_129L, "ff3ea16e3d83e7e3071416c6a89d14be557b7f56f1733caa6d3067248594ff60",
-            listOf("Polestar", "Polestar_Nav")),
+        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.4.4.2",
+        core = Pkg("v0.4.4.2", "Polestar-0.4.4.2.zip", 96_185_201L, "def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec",
+            listOf("Polestar", "Polestar_Arcade", "Polestar_Codex", "Polestar_FreeMode", "Polestar_Guides",
+                "Polestar_Guides_Alliance", "Polestar_Guides_Horde", "Polestar_ItemDB", "Polestar_Nav",
+                "Polestar_Nav_EK", "Polestar_Nav_Kalimdor", "Polestar_Options", "Polestar_QuestDB", "Polestar_Skins",
+                "Polestar_deDE", "Polestar_esES", "Polestar_esMX", "Polestar_frFR", "Polestar_koKR",
+                "Polestar_ptBR", "Polestar_ruRU", "Polestar_zhCN", "Polestar_zhTW")),
         inUse = { Settings.questTracking == "polestar" }, usedIn = "Add-ons › Polestar › Quest tracking", base = true)
 
     /** Official bundle, verified 2026-11-22: Questie_Forever.toc is Interface 16001.
@@ -302,11 +306,36 @@ object ThirdPartyAddons {
     }
     @Synchronized private fun putState(a: Addon, key: String, j: JSONObject) {
         stateJ.put("${a.id}/$key", j)
-        runCatching {
-            val f = File(dir ?: return@runCatching, "state.json").apply { parentFile?.mkdirs() }
-            f.writeText(stateJ.toString()); stateAt = f.lastModified()
-        }
+        saveState()
     }
+    /**
+     * THE STATE FILE, DURABLY (the same rule as our own add-ons, 2026-11-29: a cut or garbled state.json loses every record and
+     * downloads every package again, Spoken's 1.5 GB too): written beside itself ([io]: flushed and fsynced), read back through a fresh
+     * read and compared byte for byte, renamed over the old file, its folder synced. A write that does not read back never replaces
+     * the file: the old records stand.
+     */
+    @Synchronized private fun saveState() {
+        val d = dir ?: return
+        val f = File(d, "state.json"); val tmp = File(d, "state.json.new")
+        try {
+            d.mkdirs()
+            val b = stateJ.toString().toByteArray(Charsets.UTF_8)
+            val refused = io.write(tmp, b)
+            if (!tmp.readBytes().contentEquals(b)) throw IOException("it did not read back as written")
+            val moved = runCatching {
+                java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING); true
+            }.getOrElse { tmp.renameTo(f) }
+            if (!moved) throw IOException("it could not replace the old one")
+            io.syncDir(d)?.let { log("add-ons: the state folder's sync was refused ($it)") }
+            refused?.let { log("add-ons: the state file's sync was refused ($it)") }
+            stateAt = f.lastModified()
+        } catch (t: Throwable) {
+            log("add-ons: the state file was not written (${t.message}): the last one stands")
+        } finally { if (tmp.exists()) tmp.delete() }
+    }
+    /** one record of the state file gone (a retired package's) */
+    @Synchronized private fun dropState(k: String) { stateJ.remove(k); saveState() }
     @Synchronized private fun loadState() {
         val f = File(dir ?: return, "state.json")
         stateAt = f.lastModified()
@@ -739,11 +768,12 @@ object ThirdPartyAddons {
                 else {
                     if (staging.exists()) staging.deleteRecursively()             // our own leftover only
                     staging.mkdirs()
-                    File(staging, UNPACKING).writeText(sig(p))
+                    io.write(File(staging, UNPACKING), sig(p).toByteArray())
                 }
                 // the Settings row says how far it is (it read "Downloaded: goes in when the game next starts" through the whole unpack)
                 setLive(a, key, Status(Kind.DOWNLOADING, installRowLine(0), 0))
                 val pct0 = intArrayOf(-1)
+                val syncedN = intArrayOf(0)
                 val written = DependencyAddons.unpackResume(zipOf(p), staging, "", maxFiles = 40_000,
                     maxBytes = when (a.id) {
                         QUESTIE.id -> 256L * 1024 * 1024
@@ -753,14 +783,15 @@ object ThirdPartyAddons {
                     progress = { pct ->
                         progress?.invoke(pct)
                         if (pct != pct0[0]) { pct0[0] = pct; setLive(a, key, Status(Kind.DOWNLOADING, installRowLine(pct), pct)) }
-                    }, wrote = unpackWrote)
+                    }, wrote = unpackWrote, fsync = true, synced = { n -> syncedN[0]++; unpackSynced?.invoke(n) })
                 if (resume) log("add-ons: ${a.id}-$key: the unpack went on: $written files written now")
                 keepNotices(staging)
                 if (a.id == QUESTIE.id) require(questieForever(File(staging, "Questie"))) { "Questie needs the Forever contract-4 package" }
                 if (a.id == TOMTOM.id) require(tomTomProblem(File(staging, "TomTom")) == null) {
                     "TomTom needs its pinned Forever-compatible package"
                 }
-                mark.writeText(sig(p))
+                log("add-ons: ${a.id}-$key: unpacked, ${syncedN[0]} files synced to the disk")
+                io.write(mark, sig(p).toByteArray())                       // synced, after every file is
                 File(staging, UNPACKING).delete()                          // after the mark: never a moment with neither
             } else log("add-ons: ${a.id}-$key: the staged copy is complete, not unpacked again")
             val folders = staging.listFiles()?.filter { d -> d.isDirectory && DependencyAddons.installedVersion(d) != null &&
@@ -778,6 +809,24 @@ object ThirdPartyAddons {
                     val old = if (target.exists()) backup(iface, target, stamp) else null
                     done.add(target to old)
                     moveDir(d, target, "the new ${d.name} could not be moved in")
+                }
+                // the folders' entries on the disk (best effort: a storage may refuse a folder sync), then EVERY FILE READ BACK from
+                // AddOns against the zip (its size and CRC-32; PR 628's check read only a .toc, which passes a cut file): one that is not
+                // whole, and the old copies come back (ROLLED BACK)
+                io.syncDir(addons)
+                for ((t, _) in done) io.syncDir(t)
+                notWhole(zipOf(p), addons, done.map { it.first.name }.toSet())?.let { throw IOException(it) }
+                // A package update must not leave its recorded old modules loaded. Keep unrecorded folders untouched.
+                if (a.id == POLESTAR.id) {
+                    val incoming = folders.map { it.name }.toSet()
+                    for (name in this.folders(a, key).filter { it !in incoming }) {
+                        require(name.matches(Regex("Polestar_[A-Za-z0-9_]+"))) { "unrecognized recorded Polestar folder" }
+                        val old = File(addons, name)
+                        require(old.canonicalFile.parentFile == addons.canonicalFile &&
+                            !java.nio.file.Files.isSymbolicLink(old.toPath())) { "linked Polestar folder" }
+                        if (old.exists()) done.add(old to backup(iface, old, stamp))
+                    }
+                    io.syncDir(addons)
                 }
             } catch (t: Throwable) { putBack(done); throw t }
             putState(a, key, JSONObject().put("in", p.tag).put("folders", JSONArray(folders.map { it.name })))
@@ -841,9 +890,8 @@ object ThirdPartyAddons {
             while (target.exists()) target = File(disabled, "${source.name}~${n++}")
             moveDir(source, target, "SPF could not be moved to disabled storage")
         }
-        stateJ.remove("shortestpath/core")
-        val file = File(dir ?: throw IOException("missing add-on state folder"), "state.json")
-        file.writeText(stateJ.toString()); stateAt = file.lastModified()
+        if (dir == null) throw IOException("missing add-on state folder")
+        dropState("shortestpath/core")
         return true
     }
 
@@ -931,7 +979,7 @@ object ThirdPartyAddons {
             if (c.isDirectory) { moveFiles(c, t, moved, made); continue }
             if (t.exists()) throw IOException("${c.name} is already in ${dst.name}")
             if (fileRename(c, t)) { moved.add(c to t); continue }
-            try { c.copyTo(t) } catch (e: Exception) { t.delete(); throw IOException("${c.name} could not be copied (${e.message})", e) }
+            try { copyFileSynced(c, t) } catch (e: Exception) { t.delete(); throw IOException("${c.name} could not be copied (${e.message})", e) }
             if (t.length() != c.length()) { t.delete(); throw IOException("${c.name} could not be copied") }
             if (!c.delete()) { t.delete(); throw IOException("${c.name} could not be removed after its copy") }
             moved.add(c to t)
@@ -956,4 +1004,41 @@ object ThirdPartyAddons {
 
     /** one file's own rename (the off-device test makes the Nth fail) */
     @Volatile internal var fileRename: (File, File) -> Boolean = { s, d -> s.renameTo(d) }
+
+    /** the storage the state file and the staged mark are written through (the tests' fake cuts a write) */
+    @Volatile internal var io: LauncherSetup.Io = LauncherSetup.RealIo
+    /** the tests: each unpacked file synced (its path in the package), each file-by-file copy synced (its name) */
+    @Volatile internal var unpackSynced: ((String) -> Unit)? = null
+    @Volatile internal var copySynced: ((String) -> Unit)? = null
+
+    /** a file copied for the file-by-file move: flushed and fsynced before its original goes (a storage refusing the sync keeps it) */
+    private fun copyFileSynced(c: File, t: File) {
+        c.inputStream().use { i -> java.io.FileOutputStream(t).use { o -> i.copyTo(o, 256 * 1024); o.flush(); runCatching { o.fd.sync() } } }
+        copySynced?.invoke(c.name)
+    }
+
+    /**
+     * THE READ-BACK AFTER THE MOVE: every file of the zip under the moved [names] read from [addons] (a fresh read after the syncs) and
+     * checked for its size and CRC-32. null = whole, else why not ("the new X is not whole in AddOns (x.lua is cut)")
+     */
+    internal fun notWhole(zip: File, addons: File, names: Set<String>): String? {
+        val buf = ByteArray(256 * 1024)
+        java.util.zip.ZipFile(zip).use { z ->
+            for (e in z.entries()) {
+                if (e.isDirectory) continue
+                val n = e.name.replace('\\', '/')
+                val top = n.substringBefore('/')
+                if (!n.contains('/') || top !in names) continue
+                val f = File(addons, n)
+                val why = when {
+                    !f.isFile -> "${n.substringAfter('/')} is missing"
+                    e.size >= 0 && f.length() != e.size -> "${n.substringAfter('/')} is cut"
+                    e.crc >= 0 && DependencyAddons.crc32(f, buf) != e.crc -> "${n.substringAfter('/')} did not read back as written"
+                    else -> null
+                }
+                if (why != null) return "the new $top is not whole in AddOns ($why)"
+            }
+        }
+        return null
+    }
 }

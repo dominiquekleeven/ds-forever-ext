@@ -41,7 +41,7 @@ object DependencyAddons {
     val DEPS = listOf(
         Dep("QuestieDB", "Questie/QuestieDB", "QuestieDB-Forever.zip", assetRegex = QUESTIEDB_ASSET),
         // POLESTAR is part of the base install too (the user, 2026-11-12: "including this addon to the base install like questie"),
-        // but PINNED (v0.2.5, its size and sha256) and switched by the player's answer (PolestarGuide): ThirdPartyAddons.POLESTAR,
+        // but PINNED (v0.4.4.2, its size and sha256) and switched by the player's answer (PolestarGuide): ThirdPartyAddons.POLESTAR,
         // installed by the same start step (ThirdPartyAddons.applyAtStart, from run below), never a second path here
     )
 
@@ -288,7 +288,8 @@ object DependencyAddons {
      * done (kept ones count), 0 - 100, each value once; [wrote] each entry written (the tests). The number of files written.
      */
     internal fun unpackResume(zip: File, to: File, folder: String, maxFiles: Int = MAX_FILES, maxBytes: Long = MAX_UNPACKED,
-                              progress: ((Int) -> Unit)? = null, wrote: ((String) -> Unit)? = null): Int {
+                              progress: ((Int) -> Unit)? = null, wrote: ((String) -> Unit)? = null,
+                              fsync: Boolean = false, synced: ((String) -> Unit)? = null): Int {
         to.mkdirs()
         val root = to.canonicalFile
         var files = 0; var bytes = 0L; var written = 0
@@ -314,18 +315,25 @@ object DependencyAddons {
                 require(++files <= maxFiles) { "the package has too many files" }
                 bytes += e.size.coerceAtLeast(0L)
                 require(bytes <= maxBytes) { "the package unpacks too large" }
-                if (e.size >= 0 && out.isFile && out.length() == e.size && crc32(out, buf) == e.crc) continue
+                if (e.size >= 0 && out.isFile && out.length() == e.size && crc32(out, buf) == e.crc) {
+                    // kept from an unpack cut short: synced now, as a new one is (issues 598 / 626)
+                    if (fsync && syncFile(out)) synced?.invoke(name)
+                    continue
+                }
                 out.parentFile?.mkdirs()
                 val crc = java.util.zip.CRC32()
                 var n0 = 0L
                 z.getInputStream(e).use { i ->
-                    out.outputStream().use { o ->
+                    java.io.FileOutputStream(out).use { o ->
                         while (true) {
                             val n = i.read(buf); if (n < 0) break
                             n0 += n
                             require(n0 <= maxBytes) { "the package unpacks too large" }
                             crc.update(buf, 0, n); o.write(buf, 0, n)
                         }
+                        // ON THE DISK before it is ever renamed into AddOns (issues 598 / 626: a check that read the page cache passed a
+                        // file the storage later lost the tail of); a storage that refuses the sync keeps the bytes (never a failure)
+                        if (fsync) { o.flush(); if (runCatching { o.fd.sync() }.isSuccess) synced?.invoke(name) }
                     }
                 }
                 if ((e.crc >= 0 && crc.value != e.crc) || (e.size >= 0 && n0 != e.size)) {
@@ -340,7 +348,10 @@ object DependencyAddons {
         return written
     }
 
-    private fun crc32(f: File, buf: ByteArray): Long {
+    /** [f]'s bytes on the disk (fsync through a fresh descriptor); false = the storage refused it */
+    internal fun syncFile(f: File): Boolean = runCatching { java.io.RandomAccessFile(f, "rw").use { it.fd.sync() } }.isSuccess
+
+    internal fun crc32(f: File, buf: ByteArray = ByteArray(65536)): Long {
         val crc = java.util.zip.CRC32()
         f.inputStream().use { i -> while (true) { val n = i.read(buf); if (n < 0) break; crc.update(buf, 0, n) } }
         return crc.value

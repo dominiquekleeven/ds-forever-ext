@@ -1828,7 +1828,8 @@ class MapView(context: Context) : View(context) {
     private val kindKeys = ArrayList<String>()
     private val kindNames = ArrayList<String>()        // "mm_" + key, built once per key
     private val kindIdx = HashMap<String, Int>()
-    private val kindMemo = java.util.IdentityHashMap<PoiStore.Poi, Int>()  // regex once per NPC
+    // regex once per KIND of NPC (issue 612: kept under the Poi object it grew with every position update; PoiKindMemo)
+    private val kindMemo = PoiKindMemo { flags, title -> kindOf(NpcIcons.icon(NpcKind.key(flags, title), flags)) }
     private fun kindOf(key: String): Int {
         kindIdx[key]?.let { return it }
         if (kindKeys.size >= KIND_MAX) return kindOf("generic").coerceAtMost(KIND_MAX - 1)
@@ -1837,12 +1838,7 @@ class MapView(context: Context) : View(context) {
         kindIdx[key] = i
         return i
     }
-    private fun kindOfPoi(p: PoiStore.Poi): Int {
-        kindMemo[p]?.let { return it }
-        val k = kindOf(NpcIcons.icon(NpcKind.key(p.flags, p.title), p.flags))
-        kindMemo[p] = k
-        return k
-    }
+    private fun kindOfPoi(p: PoiStore.Poi): Int = kindMemo.of(p)
 
     /** the old strip's cell for a key (NpcIcons'): what a pin looks like until the NPC icons are harvested */
     private fun pinFallback(key: String): Int = when {
@@ -3759,6 +3755,8 @@ class MapView(context: Context) : View(context) {
      *  the user's word, 2026-11-11; the game's focus is left on the step's quest, which the default push then never takes back) */
     private fun psToggle() {
         if (!psShown()) return
+        // A returns from a completed step to the live step while Polestar looks back.
+        if (psPicked && psStep?.looking == true && psMenu?.back() == true) return
         if (psPicked) psStep?.quest?.let { focusPush.cleared(it) }
         psSetPicked(!psPicked)
     }
@@ -3780,9 +3778,9 @@ class MapView(context: Context) : View(context) {
     /** Previous can be pressed now (a skip is left to undo) */
     fun polestarCanPrev(): Boolean = PolestarSkip.canPrev(psShown(), psStep)
     /** Polestar's step as shown on the light blue row (its title, else its goal's words), or null when there is none */
-    fun polestarTitle(): String? = if (psShown()) psStep?.let { it.title ?: it.words } else if (psChoose()) Tr.t(PolestarTab.CHOOSE_PATH) else null
+    fun polestarTitle(): String? = if (psShown()) psStep?.cardTitle else if (psChoose()) Tr.t(PolestarTab.CHOOSE_PATH) else null
     /** the goal's words under it (null when the same as the title, or none) */
-    fun polestarWords(): String? = if (psShown()) psStep?.let { st -> st.words?.takeIf { it != st.title } } else if (psChoose()) psGuide?.title else null
+    fun polestarWords(): String? = if (psShown()) psStep?.cardLine else if (psChoose()) psGuide?.title else null
     /** one press: Skip, or Previous ([prev]); nothing when it cannot be pressed now. True = the tap went */
     fun polestarSkip(prev: Boolean): Boolean {
         if (if (prev) !polestarCanPrev() else !polestarCanSkip()) return false
@@ -3852,17 +3850,18 @@ class MapView(context: Context) : View(context) {
         val st = psStep ?: return null
         val q = psMerged()
         val base = if (q > 0) (tracked.firstOrNull { it.optInt("id", 0) == q } ?: questById[q])?.let { cardFor(it) } else null
-        val ct = PolestarMerge.content(if (base != null) q else 0, st.title, st.words, base?.title, base?.objectives ?: emptyList())
+        val ct = PolestarMerge.content(if (base != null) q else 0, st.cardTitle, st.cardLine, base?.title, base?.objectives ?: emptyList())
             ?: return null
         // ps4 (the user, 2026-11-11: "My current polestar objective does not give any direction on where to go"): an item-started
         // quest with the item in the bags reads "Use <item>" with its icon, and Y's glyph once PadMap has armed it on Y (m132)
+        val tag = if (st.looking) PolestarStep.LOOKING_BACK else null
         val card = if (ct.merged && base != null)
             UiKit.QuestCard(ct.title, base.level, psBlue, ct.lines, turnIn = base.turnIn, number = base.number, focused = true,
-                item = base.item)
+                item = base.item, tag = tag)
         else if (st.useItem)
-            UiKit.QuestCard(st.title ?: st.useLine(), 0, psBlue, listOf(st.useLine() to false), focused = psHolds(),
-                useIcon = st.itemIcon, useGlyph = if (psHolds() && qitemArmed == st.itemId) glyph("y") else null)
-        else UiKit.QuestCard(ct.title, 0, psBlue, ct.lines, focused = psHolds())
+            UiKit.QuestCard(st.questTitle ?: st.title ?: st.useLine(), 0, psBlue, listOf(st.useLine() to false), focused = psHolds(),
+                useIcon = st.itemIcon, useGlyph = if (psHolds() && qitemArmed == st.itemId) glyph("y") else null, tag = tag)
+        else UiKit.QuestCard(ct.title, 0, psBlue, ct.lines, focused = psHolds(), tag = tag)
         cards[MapList.POLESTAR] = card
         return card
     }
@@ -6095,7 +6094,8 @@ class MapView(context: Context) : View(context) {
             at == MapList.POLESTAR -> {
                 // pm3 (the user's pick, 2026-11-16: "Yes, match the Map room"): A Choose (pg1 / D4) or Focus / Unfocus, X Polestar
                 // (the menu), Y Skip (the Next / Previous step choice), each only while it opens; merged or not
-                for ((b, w) in PolestarSkip.rowHints(psHolds(), psChoose(), psMenuCan(), stepChoice.can())) pairs.add(glyph(b) to w)
+                for ((b, w) in PolestarSkip.rowHints(psHolds(), psChoose(), psMenuCan(), stepChoice.can(),
+                        back = psHolds() && psStep?.looking == true && psMenu?.canStep() == true)) pairs.add(glyph(b) to w)
             }
             MapList.isGroup(at) -> pairs.add(glyph("a") to (if (openTabs[groupZone(at)] == true) "Close" else "Open"))
             at > 0 && at in MapList.untracked(items) -> {
