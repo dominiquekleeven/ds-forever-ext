@@ -77,7 +77,7 @@ jobs:
           echo "116eadd5833836d1b8ff30c9c8b5aaf724bc2de75eea362d6eee3d9962506b5f  $QUESTIE_BUNDLE_ZIP" | sha256sum --check
           echo "77560ed5a425de989b45bbaddb3fd0eb2173df25f43c4d5c3ef8b4622985486c  $QUESTIEDB_FOREVER_ZIP" | sha256sum --check
           curl --fail --location --retry 3 --output "$TOMTOM_ZIP" \
-            'https://cdn.wowinterface.com/downloads/file7032/TomTom-v4.4.1-release.zip?179406251815'
+            'https://mediafilez.forgecdn.net/files/9493/883/TomTom-v4.4.1-release.zip'
           echo "68a93f8dfa4ecd3cafe28b0999b47ee62e65f0096b5e5982e6725ba83c10bffc  $TOMTOM_ZIP" | sha256sum --check
           bash gradlew --no-daemon --no-configuration-cache --max-workers=1 \
             --init-script tools/test-resources.gradle \

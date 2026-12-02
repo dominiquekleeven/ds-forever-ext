@@ -98,6 +98,19 @@ class ParallelReleaseTest(unittest.TestCase):
         self.assertIn("companion/tools/test_polestar_package.py", JOBS["tests"])
         self.assertIn("tools/test_hud_switches.py", JOBS["tests"])
 
+    def test_tomtom_uses_the_same_version_specific_source_in_setup_and_ci(self):
+        registry = (Path(__file__).resolve().parents[1] /
+                    "companion/app/src/main/java/com/jrees/wowcompanion/ThirdPartyAddons.kt").read_text()
+        pin = registry.split("val TOMTOM = Addon(", 1)[1].split("\n\n", 1)[0]
+        url = "https://mediafilez.forgecdn.net/files/9493/883/TomTom-v4.4.1-release.zip"
+        checksum = "68a93f8dfa4ecd3cafe28b0999b47ee62e65f0096b5e5982e6725ba83c10bffc"
+        for source in (pin, JOBS["tests"]):
+            self.assertIn(url, source)
+            self.assertIn(checksum, source)
+            self.assertNotIn("cdn.wowinterface.com/downloads/file7032", source)
+        self.assertIn('version = "v4.4.1-release"', pin)
+        self.assertIn("11_790_690L", pin)
+
 
 if __name__ == "__main__":
     unittest.main()

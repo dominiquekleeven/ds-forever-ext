@@ -19,6 +19,8 @@ This version adds the five groups in [the backport record](UPSTREAM_BUGFIX_BACKP
 | Retained behavior | Native-menu ownership and logout-only save checks passed. |
 | Source formatting | `git diff --check` passed. |
 
+The first publication attempt built and verified the signed APK. Publication stopped because the old TomTom CDN URL served 4.5.0 and failed the 4.4.1 checksum. The corrected source is official CurseForge file `9493883`. A fresh download matched the existing 11,790,690-byte package and SHA-256 `68a93f8dfa4ecd3cafe28b0999b47ee62e65f0096b5e5982e6725ba83c10bffc`. Its TOC still declares Forever interface `16001`. No TomTom version or checksum changed. A regression check keeps the setup and CI URLs equal.
+
 ## Release checks and limits
 
 The existing release workflow builds the signed APK. It checks package identity, signing, native libraries, runtime pins, and release receipts. Publication requires both the build and test jobs to pass.

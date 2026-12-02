@@ -122,14 +122,14 @@ object ThirdPartyAddons {
             "116eadd5833836d1b8ff30c9c8b5aaf724bc2de75eea362d6eee3d9962506b5f", listOf("Questie")),
         settings = "Questie settings")
 
-    /** Official WoWInterface download, not redistributed. Its TOC includes 16001; see upstream 4.4.1 changelog. */
+    /** Official CurseForge file 9493883. It matches the original pin and includes the Forever TOC. Not redistributed. */
     val TOMTOM = Addon(
         id = "tomtom", title = "TomTom",
         what = "Optional destination arrow and waypoint manager. Settings: /tomtom",
         by = "Cladhaire, Ludovicus", license = "All Rights Reserved; official download only", repo = "", version = "v4.4.1-release",
         core = Pkg("v4.4.1-release", "TomTom-v4.4.1-release.zip", 11_790_690L,
             "68a93f8dfa4ecd3cafe28b0999b47ee62e65f0096b5e5982e6725ba83c10bffc", listOf("TomTom"),
-            url = "https://cdn.wowinterface.com/downloads/file7032/TomTom-v4.4.1-release.zip?179406251815"))
+            url = "https://mediafilez.forgecdn.net/files/9493/883/TomTom-v4.4.1-release.zip"))
 
     /**
      * QUESTTRAIL (Krom, MIT; CurseForge project 1725624; Map's "Quest tracking: QuestTrail", the user: "Download it
