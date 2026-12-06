@@ -61,6 +61,90 @@ object GameConfigWtf {
     )
 
     /**
+     * THE PLAYER'S CHOICE WINS (issue 652, "DS Forever keeps resetting certain settings": Texture quality back to Low and Resample
+     * quality back to Point at every launch; the owner's ruling 2026-12-02, "Player's choice wins"). For these keys DS Forever keeps a
+     * record of the value IT last wrote ([CONFIG_OURS], beside Config.wtf); at the next start a key the game now holds at another value,
+     * or no longer holds at all (the game drops a setting it holds at its own default), was picked by the player in the game's options,
+     * and is never written again: neither Low-memory graphics' smaller textures ([LOW_MEMORY_GRAPHICS], as the 8 GB cuts already keep
+     * the player's own values) nor a default added because the line is missing (ResampleQuality's Point, RenderScale). A default is
+     * written only where the player never set the key AND DS Forever never wrote it before. Texture keys go by the game's menu: a
+     * player's change to one key of a group ([TEXTURE_GROUPS]) is their Texture pick for the whole group. Turning Low-memory graphics
+     * on again (Settings) is the player's own choice too: its first start writes the smaller textures once more.
+     */
+    private val ONCE_KEYS: List<String> = listOf("ResampleQuality", "RenderScale") + LOW_MEMORY_GRAPHICS.keys
+    private val TEXTURE_GROUPS = listOf(
+        listOf("graphicsTextureResolution", "worldBaseMip", "componentTextureLevel"),
+        listOf("raidGraphicsTextureResolution", "RAIDworldBaseMip", "RAIDcomponentTextureLevel"))
+
+    /** what DS Forever last wrote for [ONCE_KEYS] (WTF/, beside Config.wtf; [savedText]): the value, "-" no line, [PLAYERS] the player's */
+    const val CONFIG_OURS = ".dsf-config-ours"
+    /** the record's word for a key the player picked in the game: never written again */
+    const val PLAYERS = "*"
+
+    /** [lines]' values of [ONCE_KEYS] in our spelling (the file's spelling in any case; the last line wins). Pure */
+    internal fun onceValues(lines: List<String>): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (l in lines) {
+            val p = l.trim().takeIf { it.startsWith("SET ", ignoreCase = true) }?.drop(4)?.trim()?.split(" ", limit = 2) ?: continue
+            if (p.size != 2) continue
+            val k = ONCE_KEYS.firstOrNull { it.equals(p[0], ignoreCase = true) } ?: continue
+            out[k] = p[1].trim()
+        }
+        return out
+    }
+
+    /** two Config.wtf values are the same setting ("1" = "\"1\"" = "1.000"); null = no line. Pure */
+    internal fun sameValue(a: String?, b: String?): Boolean {
+        if (a == null || b == null) return a == b
+        val x = a.trim().trim('"').trim(); val y = b.trim().trim('"').trim()
+        if (x == y) return true
+        val dx = x.toDoubleOrNull(); val dy = y.toDoubleOrNull()
+        return dx != null && dy != null && dx == dy
+    }
+
+    /**
+     * The [ONCE_KEYS] the player picked in the game (issue 652). [rec] = [CONFIG_OURS] (null: none yet, a folder from before this
+     * rule), [now] = [onceValues] of Config.wtf as the game left it, [lowMem] = Low-memory graphics writes this start, [lowStart] = it
+     * was off at the last start (the player turned it on: its textures are written once more), [lowWasOn] = the last start wrote the
+     * smaller textures, [ranBefore] = DS Forever's start has run in this folder before (#293's marker). Pure
+     */
+    internal fun playersOf(rec: Map<String, String?>?, now: Map<String, String>, lowMem: Boolean, lowStart: Boolean,
+                           lowWasOn: Boolean, ranBefore: Boolean): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (k in ONCE_KEYS) {
+            val low = if (lowMem) LOW_MEMORY_GRAPHICS[k] else null
+            val v = now[k]
+            val theirs = when {
+                low != null && lowStart -> false
+                rec != null && rec.containsKey(k) -> when (val r = rec[k]) {
+                    PLAYERS -> true
+                    null -> v != null                       // we left no line; one there now was set in the game
+                    else -> !sameValue(v, r)                // another value, or the line gone (the game's own default) = the player's
+                }
+                // no record yet: Low-memory graphics wrote its value at the last start, so another value (or none) is the player's
+                low != null -> lowWasOn && !sameValue(v, low)
+                // every start since #293 added every missing default: a default missing now was dropped by the game (the player's pick)
+                else -> v == null && ranBefore
+            }
+            if (theirs) out += k
+        }
+        for (g in TEXTURE_GROUPS) if (g.any { it in out }) out += g
+        return out
+    }
+
+    /** [lines] without the default lines an older start appended under another spelling (the case-sensitive check before issue 652):
+     *  a line exactly "SET <our key> <our value>" after a line of the same key in another spelling goes. Pure */
+    internal fun dropOurDuplicates(lines: List<String>, ours: Map<String, String>): List<String> {
+        val seen = HashMap<String, String>()                                 // lower-case key -> first spelling
+        return lines.filter { line ->
+            val p = line.trim().takeIf { it.startsWith("SET ", ignoreCase = true) }?.drop(4)?.trim()?.split(" ", limit = 2)
+            if (p == null || p.size != 2) return@filter true
+            val first = seen.getOrPut(p[0].lowercase()) { p[0] }
+            !(first != p[0] && ours[p[0]] == p[1].trim() && line.trim() == "SET ${p[0]} ${ours[p[0]]}")
+        }
+    }
+
+    /**
      * LOW-MEMORY GRAPHICS ON THE 8 GB THORS (test build 1489, the user's pick 2026-11-18, #56: "Low-memory graphics on 8 GB Thors ONLY
      * also lowers view distance, particle/spell density and shadows on top of today's texture settings ... only while the player's
      * Low-memory graphics is on, and a player's own saved values for those keys must not be overwritten when they turn it off again"):
@@ -115,8 +199,9 @@ object GameConfigWtf {
      * #489 (1.0.33: "Resolution Scaling setting not being saved"): RenderScale is NOT forced any more - the user, 2026-11-18: "only set it
      * once / only when the player hasn't chosen, never overwrite the player's own value". It is still a default ([CONFIG_DEFAULTS]): a
      * new Config.wtf gets it and a file without the line gets it added; a value the player picked in the game's options stays.
+     * ResampleQuality left this list for the same reason (issue 652, the player's choice wins: [ONCE_KEYS]); it stays a default.
      */
-    private val FORCED_CONFIG_KEYS = listOf("gxApi", "ResampleQuality", "GamePadEnable", "InputDeviceInterfaceStyle",
+    private val FORCED_CONFIG_KEYS = listOf("gxApi", "GamePadEnable", "InputDeviceInterfaceStyle",
         "gxMaximize", "gxWindowedResolution")
 
     /**
@@ -197,6 +282,7 @@ object GameConfigWtf {
         val workOptims = product.portal == null
         val workOptimsFile = File(configWtf.parentFile, WORK_OPTIMS_SAVED)
         val pick = if (askAccount) null else cleanAccountLabel(accountPick)
+        val oursFile = File(configWtf.parentFile, CONFIG_OURS)
         if (!configWtf.exists()) {
             // a new file's own values were the defaults (a key with none: no line)
             if (low8) {
@@ -210,6 +296,8 @@ object GameConfigWtf {
             val newLines = defaults.entries.map { "SET ${it.key} ${it.value}" } +
                 listOfNotNull(WORK_OPTIMS_LINE.takeIf { workOptims }, pick?.let { "SET $ACCOUNT_LIST \"${accountListValue(null, it)}\"" })
             WowSwitch.replace(configWtf, (newLines.joinToString("\n") + "\n").toByteArray())
+            // issue 652: what we wrote, so a later different value is the player's (after Config.wtf: a stop between finds no record)
+            runCatching { WowSwitch.replace(oursFile, savedText(oursRecord(onceValues(newLines), emptySet())).toByteArray()) }
             markers(legacyDone, lowOn, lowMemory)
             return if (pick != null) listOf(ACCOUNT_LIST) else emptyList()      // a new file remembers no account but the pick
         }
@@ -219,9 +307,14 @@ object GameConfigWtf {
         val betaPortal = WowProduct.values().mapNotNull { it.portal }.map { "\"$it\"" }
 
         val original = configWtf.readLines().filterNot { it.startsWith("SET ResampleSharpness", ignoreCase = true) }
-        val (kept, cleared) = if (askAccount) forgetAccountChoice(original)
-            else if (pick != null) markAccount(original, pick).let { m -> m to (if (m != original) listOf(ACCOUNT_LIST) else emptyList()) }
-            else original to emptyList()
+        // issue 652: a default line an older start appended under our spelling beside the game's own goes (the game's value stays)
+        val read = dropOurDuplicates(original, defaults)
+        val (kept, cleared) = if (askAccount) forgetAccountChoice(read)
+            else if (pick != null) markAccount(read, pick).let { m -> m to (if (m != read) listOf(ACCOUNT_LIST) else emptyList()) }
+            else read to emptyList()
+        // issue 652 (the owner's ruling 2026-12-02, "Player's choice wins"): the keys the player picked in the game since our last write
+        val oursRec = if (oursFile.exists()) runCatching { savedOf(oursFile.readText()) }.getOrNull() else null
+        val players = playersOf(oursRec, onceValues(kept), lowMemory, lowMemory && !lowOn.exists(), lowOn.exists(), legacyDone.exists())
         // test build 1489: the 8 GB keys' own values, kept once before the first start that lowers them; given back once it is off
         val saved8 = if (saved8File.exists()) runCatching { savedOf(saved8File.readText()) }.getOrNull() ?: LinkedHashMap() else null
         val restore8 = !low8 && saved8 != null
@@ -246,9 +339,11 @@ object GameConfigWtf {
             val parts = line.takeIf { it.startsWith("SET ", ignoreCase = true) }?.removePrefix("SET ")?.trim()?.split(" ", limit = 2)
             if (parts?.size != 2) return@mapNotNull line
             val (key, value) = parts
-            existingKeys.add(key)
+            existingKeys.add(key.lowercase())
             val forcedKey = FORCED_CONFIG_KEYS.firstOrNull { it.equals(key, ignoreCase = true) }
-            val lowKey = if (lowMemory) LOW_MEMORY_GRAPHICS.keys.firstOrNull { it.equals(key, ignoreCase = true) } else null
+            val texKey = LOW_MEMORY_GRAPHICS.keys.firstOrNull { it.equals(key, ignoreCase = true) }
+            // issue 652: a texture key the player picked in the game is theirs - never lowered, never put back
+            val lowKey = if (lowMemory) texKey?.takeIf { it !in players } else null
             val key8 = low8Key(key)
             when {
                 forcedKey != null && value != defaults.getValue(forcedKey) -> "SET $forcedKey ${defaults.getValue(forcedKey)}"
@@ -258,7 +353,8 @@ object GameConfigWtf {
                 restore8 && key8 != null && saved8!!.containsKey(key8) && value == LOW_MEMORY_8GB.getValue(key8) ->
                     saved8[key8]?.let { "SET $key8 $it" }
                 legacyDue && LEGACY_CONFIG_VALUES[key] == value -> "SET $key ${defaults.getValue(key)}"
-                lowOff && LOW_MEMORY_GRAPHICS[key] == value -> "SET $key ${defaults.getValue(key)}"
+                lowOff && texKey != null && texKey !in players && LOW_MEMORY_GRAPHICS.getValue(texKey) == value ->
+                    "SET $key ${defaults.getValue(texKey)}"
                 key.equals("portal", ignoreCase = true) && product.portal == null && value in betaPortal -> "SET portal ${defaults.getValue("portal")}"
                 key.equals("portal", ignoreCase = true) && product.portal == null && region != null &&
                     !value.trim('"').equals(GameRegion.portal(region), ignoreCase = true) -> "SET portal ${defaults.getValue("portal")}"
@@ -268,7 +364,8 @@ object GameConfigWtf {
                 key.equals("agentUID", ignoreCase = true) && value in otherAgents -> "SET agentUID ${defaults.getValue("agentUID")}"
                 else -> line
             }
-        } + defaults.filterKeys { it !in existingKeys }.map { (k, v) -> "SET $k $v" }.let { added ->
+            // issue 652: missing = in no spelling (the game writes e.g. GxMaximize), and never a key the player picked (its line gone)
+        } + defaults.filterKeys { it.lowercase() !in existingKeys && it !in players }.map { (k, v) -> "SET $k $v" }.let { added ->
             // B: only when missing - a value the game saved from the server is its own (newer than ours) and stays
             if (workOptims && existingKeys.none { it.equals(WORK_OPTIMS_KEY, ignoreCase = true) }) {
                 // the record first (no line before = "-"): a stop between the two finds the record, never our line without one
@@ -280,12 +377,22 @@ object GameConfigWtf {
         if (updated != original) {
             WowSwitch.replace(configWtf, (updated.joinToString("\n") + "\n").toByteArray())
         }
+        // issue 652: what we left in Config.wtf now (after it: a stop between the two compares against the last record, never ahead)
+        oursRecord(onceValues(updated), players).let { r ->
+            if (r != oursRec) runCatching { WowSwitch.replace(oursFile, savedText(r).toByteArray()) }
+        }
         if (restore8) runCatching { saved8File.delete() }          // after Config.wtf: a stop between the two gives them back once more
         markers(legacyDone, lowOn, lowMemory)             // after Config.wtf: a stop between the two only runs the rewrite once more
         return cleared
     }
 
     private val SIZE = Regex("[1-9][0-9]{2,4}x[1-9][0-9]{2,4}")
+
+    /** [CONFIG_OURS] after a start: [PLAYERS] for the player's keys, else the value left in Config.wtf ([after]; null = no line). Pure */
+    internal fun oursRecord(after: Map<String, String>, players: Set<String>): LinkedHashMap<String, String?> =
+        LinkedHashMap<String, String?>().apply {
+            for (k in ONCE_KEYS) put(k, if (k in players) PLAYERS else after[k])
+        }
 
     /** Reset settings pressed while the game ran: [ensure] gives the recorded originals back first at the next start (WTF/, beside
      *  Config.wtf) */

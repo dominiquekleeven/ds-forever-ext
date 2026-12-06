@@ -1,5 +1,22 @@
 # Selected upstream bugfixes
 
+## Ext.18 selection
+
+Upstream was checked again on 6 December 2026. Its latest release is `v1.0.46`, published on 3 December. Its `main` branch has no newer commits. This is a selected backport, not a full merge.
+
+| Group | Upstream commits | Scope |
+| --- | --- | --- |
+| Polestar cards | `be86fd0c` | Show an open goal without a focus group or waypoint. Check plain progress values before comparisons. Log a changed blank-card reason without quest names. |
+| Polestar visibility | `5d13268b` | Use Polestar's own Hide API. Record only hides made by DS Forever. Preserve player hides and defer protected work in combat. |
+| Manual quest tracking | `8e14aedc`, `5315845b` | Let the player's native or bottom-screen Track choice stop automatic Polestar focus changes. Adapt the fix to this fork's older quest bridge. |
+| Mailbox | Mail portions of `c1ce8877`, `30c80204` | Keep unavailable controls disabled. Open inbox letters 41–50 through the bounded tap bridge. Keep Send Mail text safety. |
+| Graphics choices | Local-config portion of `e5da82e6` | Preserve player graphics settings at launch. Match setting names without case differences. Keep required window, input, and frame settings. |
+| Corpse recovery | `566dc0e6` | Offer a checked Accept fallback when the native corpse-recovery prompt is missing. Keep native dialog handling. |
+
+Keep Polestar `0.4.4.2`, Questie, native AH, driver choices, 30 FPS + Lossless 2× defaults, and logout-only saves. Exclude Duo memory changes, new drivers, Smart Graphics, streaming changes, AH mirror changes, and the Home redesign. Defer the mixed loading, Spoken, and indoor-map changes in `dc105c92`.
+
+Protected source backup and recovery: `/home/apc/infra/backups/ds-ext18-upstream-20261206T200814Z/RECOVERY.md`. See [Ext.18 validation](UPSTREAM_EXT18_VALIDATION.md).
+
 ## Ext.17 candidate
 
 This candidate adds selected changes from upstream v1.0.43 through v1.0.45. It is not a full upstream merge.

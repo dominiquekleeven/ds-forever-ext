@@ -21,7 +21,7 @@ The app installs separately as `app.dsforever.ext` (**DS Forever Ext**). The for
 
 GitHub Actions builds the APK from this source and publishes tagged prereleases. Signing material stays in repository secrets, never in source. The runtime bootstrap uses pinned revisions and verifies upstream component hashes. See [Ext build instructions](BUILDING_EXT.md).
 
-This source targets **1.0.38-ext.17**. [RELEASE_EXT.md](RELEASE_EXT.md) describes the fork behavior. Use the release page above for published APKs.
+This source targets **1.0.38-ext.18**. [RELEASE_EXT.md](RELEASE_EXT.md) describes the fork behavior. Use the release page above for published APKs.
 
 Ext.14 raises the minimum OS to **Android 13 (API 33)**. The compile SDK and target SDK stay at 36. This does not change the older Ext.13 APK.
 

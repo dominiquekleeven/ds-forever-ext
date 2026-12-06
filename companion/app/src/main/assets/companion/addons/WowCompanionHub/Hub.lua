@@ -1099,11 +1099,168 @@ end
 function hub.psSet(hide)
     hub.ps.hidden = hide == true
     hub.psApply()
+    pcall(hub.psOwnSync)                                 -- hub92: Polestar's own Hide with it (out of combat)
+end
+-- hub92 POLESTAR'S OWN HIDE (the user, 2026-12-02, Polestar 0.4.3.1: "those same polestar pop ups come back for like half a second when
+-- killing a quest objectives. is there a way for us to just disable that setting or something instead of fighting with hiding it?";
+-- the pick: "Use Polestar's own Hide"). The flash: the target list (QoL/Buttons.lua: PolestarTargetRow1.., secure buttons on UIParent)
+-- repaints on QUEST_LOG_UPDATE (:3880) at its own alpha and stayed until hub83's 0.25 s look. Polestar 0.4 has a hide of its own
+-- (Core/Init.lua:480-600; the global Polestar is its ns, :11): Polestar.SetHidden(on) (:562), Polestar.Hidden() (:510), per character
+-- in PolestarCharDB.hidden (:567), the same switch as its minimap button and /polestar hide. While it holds, its layer PolestarUIParent
+-- is hidden (:504, :541), its sounds are silent (:594-601) and ns.GuideShown() is false (:1298), so the target list and the secure
+-- buttons never fill (Buttons.lua:3629, :3643); its Engine runs on (our Polestar tab reads only Engine / Guides / Nav: WowCompanion/
+-- Map.lua's pguide / pgstep / pnav / pskip never ask GuideShown or a target row).
+--   ON: when Polestar has SetHidden, Polestar.SetHidden(true), pcall'd, OUT OF COMBAT only (a fight waits for PLAYER_REGEN_ENABLED;
+--   the alpha code above covers until then), and only when Polestar is not already hidden: a hide the player made stays THEIRS (never
+--   recorded, never undone by us). That we hid it is kept in OUR per-character saved data, WowCompanionDB.psOwnHide[name-realm] = true.
+--   OFF: SetHidden(false) only when the record says we hid it, then the record goes; the player's own hide stays.
+--   THE PLAYER UNHIDES while our switch is on (its minimap button, /polestar, any non-quiet /polestar command: Init.lua:1580): no fight.
+--   POLESTAR_HIDDEN(false) (heard through Polestar.On, its message bus, :730 / :569; a missed one is seen by the 1 s look) turns the
+--   record into "no": Polestar's own hide is not used again for this character until our switch is turned off (an explicit Off tap,
+--   /wcui reset, the app's Reset), and the alpha code does the job as before. A /reload keeps "no" (it is the player's word).
+--   KEPT as the backup (unchanged): the alpha / mouse code and its 0.25 s look - an older Polestar with no SetHidden (0.2.5 on the PC),
+--   the arrow when the player has "Keep the arrow when hidden" (Polestar.HideKeepsArrow, :511; the arrow is on UIParent, outside the
+--   layer), frames outside the layer (the secure buttons until Polestar's own refresh after GUIDE_SHOWN, Buttons.lua:3933).
+--   LEAVE NO TRACE: Polestar's hidden is saved in ITS file, so the hide we made is handed back at PLAYER_LOGOUT (a /reload too: the
+--   app's restore tap puts it back, as the alpha switch always worked: session only, hub64 / hub67), at the switch's Off, at /wcui
+--   reset and at the app's Reset (Layouts / Everything, WC.dsfReset). A logout in a fight keeps the record and the next login hands
+--   it back (out of combat) unless our switch is on again by then. Every Polestar call pcall'd; no CVar, binding or macro written.
+hub.ps.own = { q = false, busy = false, heard = false, resetHooked = false }
+function hub.psApi()
+    local P = rawget(_G, "Polestar")
+    if type(P) == "table" and type(P.SetHidden) == "function" and type(P.Hidden) == "function" then return P end
+    return nil
+end
+function hub.psKey()                                     -- name-realm, nil until the realm is known (hub72's rule)
+    if type(WC.charKey) == "function" then
+        local ok, k = pcall(WC.charKey)
+        return (ok and type(k) == "string" and k ~= "") and k or nil
+    end
+    local ok, k = pcall(function()
+        local n, r = UnitName("player"), GetRealmName()
+        if type(n) == "string" and type(r) == "string" and n:find("%S") and r:find("%S") and r ~= "?" and r ~= "_" then return n .. "-" .. r end
+    end)
+    return ok and k or nil
+end
+-- this character's record: true = we hid Polestar, "no" = the player showed it while our switch was on, nil = nothing
+function hub.psOwnRec()
+    local k = hub.psKey()
+    local t = type(WowCompanionDB) == "table" and WowCompanionDB.psOwnHide or nil
+    if not k or type(t) ~= "table" then return nil end
+    local v = t[k]
+    return (v == true or v == "no") and v or nil
+end
+function hub.psOwnPut(v)
+    local k = hub.psKey()
+    if not k then return false end
+    if v == nil then
+        local t = type(WowCompanionDB) == "table" and WowCompanionDB.psOwnHide or nil
+        if type(t) == "table" then
+            t[k] = nil
+            if next(t) == nil then WowCompanionDB.psOwnHide = nil end
+        end
+        return true
+    end
+    if type(WowCompanionDB) ~= "table" then WowCompanionDB = {} end
+    if type(WowCompanionDB.psOwnHide) ~= "table" then WowCompanionDB.psOwnHide = {} end
+    WowCompanionDB.psOwnHide[k] = v
+    return true
+end
+function hub.psOwnCall(P, on)
+    local O = hub.ps.own
+    O.busy = true
+    local ok = pcall(P.SetHidden, on)
+    O.busy = false
+    local okH, now = pcall(P.Hidden)
+    return ok and okH and (now == true) == on
+end
+-- the player's own Show / Hide (Polestar's POLESTAR_HIDDEN, not one of our calls)
+function hub.psOwnHeard(on)
+    local O = hub.ps.own
+    if O.busy or on ~= false or not hub.ps.hidden then return end
+    hub.psOwnPut("no")                                   -- shown by the player while our switch is on: theirs, no fight
+end
+function hub.psOwnListen(P)
+    local O = hub.ps.own
+    if O.heard or type(P.On) ~= "function" then return end
+    if pcall(P.On, "POLESTAR_HIDDEN", function(on) pcall(hub.psOwnHeard, on) end) then O.heard = true end
+end
+-- our switch and Polestar's own hide brought in line; a fight waits (true = done or nothing to do)
+function hub.psOwnSync()
+    local O = hub.ps.own
+    local P = hub.psApi()
+    if not P then return true end                        -- not loaded, or an older Polestar (0.2.5): the alpha code alone
+    pcall(hub.psOwnListen, P)
+    local rec = hub.psOwnRec()
+    if hub.ps.hidden ~= true and rec == nil then O.q = false; return true end
+    if psFight() then O.q = true; return false end
+    O.q = false
+    local okH, isHid = pcall(P.Hidden)
+    if not okH then O.q = true; return false end
+    isHid = isHid == true
+    if hub.ps.hidden == true then
+        if rec == "no" then return true end
+        if rec == true then
+            if not isHid then hub.psOwnPut("no") end     -- shown by the player and the message missed: theirs
+            return true
+        end
+        if isHid then return true end                    -- the player's own hide: left as theirs, never recorded
+        if not hub.psOwnPut(true) then return true end   -- no key yet (the realm): the next look
+        if not hub.psOwnCall(P, true) then hub.psOwnPut(nil) end
+        return true
+    end
+    -- the switch is off (false) or not told yet this session (nil): a hide of ours handed back
+    if rec == true then
+        if isHid and not hub.psOwnCall(P, false) then O.q = true; return false end
+        hub.psOwnPut(nil)
+    elseif rec == "no" and hub.ps.hidden == false then
+        hub.psOwnPut(nil)                                -- an explicit Off: the next On may use Polestar's own hide again
+    end
+    return true
+end
+-- the switch off and everything of ours handed back (/wcui reset, the app's Reset): [all] = every character's "no" forgotten too
+function hub.psOwnReset(all)
+    hub.psSet(false)
+    if all and type(WowCompanionDB) == "table" and type(WowCompanionDB.psOwnHide) == "table" then
+        local t = WowCompanionDB.psOwnHide
+        for k, v in pairs(t) do if v == "no" then t[k] = nil end end      -- (another character's true: its next login hands it back)
+        if next(t) == nil then WowCompanionDB.psOwnHide = nil end
+    end
+end
+-- the app's Reset (PadMap m175's WC.dsfReset): Layouts (code 1) or Everything (3) forgets the switches, so ours goes off too; a
+-- refusal in a fight changes nothing (PadMap refuses it there)
+function hub.psOwnResetHook()
+    local O = hub.ps.own
+    if O.resetHooked or type(WC.dsfReset) ~= "function" or type(hooksecurefunc) ~= "function" then return end
+    if pcall(hooksecurefunc, WC, "dsfReset", function(col)
+        if type(col) ~= "number" or col < 20 or col > 27 or psFight() then return end
+        local code = (col - 20) % 4
+        if code == 1 or code == 3 then pcall(hub.psOwnReset, col >= 24) end
+    end) then O.resetHooked = true end
+end
+do
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT" }) do pcall(function() ev:RegisterEvent(e) end) end
+    ev:SetScript("OnEvent", function(_, e)
+        if e == "PLAYER_LOGIN" then pcall(hub.psOwnResetHook)
+        elseif e == "PLAYER_REGEN_ENABLED" then pcall(hub.psOwnSync)
+        elseif e == "PLAYER_LOGOUT" then
+            -- the hide we made handed back before Polestar's file is written (a fight: kept for the next login)
+            pcall(function()
+                local P = hub.psApi()
+                if not P or hub.psOwnRec() ~= true or psFight() then return end
+                local okH, isHid = pcall(P.Hidden)
+                if not okH then return end
+                if isHid == true and not hub.psOwnCall(P, false) then return end
+                hub.psOwnPut(nil)
+            end)
+        end
+    end)
 end
 if type(C_Timer) == "table" and type(C_Timer.NewTicker) == "function" then
     C_Timer.NewTicker(5, function() if hub.ps.hidden then pcall(hub.psApply) end end)
     C_Timer.NewTicker(0.25, function() if hub.ps.hidden then pcall(hub.psQuick) end end)
-    C_Timer.NewTicker(1, function() pcall(hub.psMouseTick) end)          -- hub72
+    C_Timer.NewTicker(1, function() pcall(hub.psMouseTick); pcall(hub.psOwnSync) end)          -- hub72; hub92: Polestar's own hide
 end
 local function hmCheck()
     for _, name in ipairs(HUD_FRAMES) do
@@ -1638,6 +1795,7 @@ do
         hub.want = 0; pcall(apply); pcall(cbSet, false)
         hm.g.player, hm.g.target, hm.g.party = false, false, false
         pcall(hmSet, false)
+        pcall(hub.psOwnReset, false)                     -- hub92: Polestar's own hide handed back too
         local k = charKey()
         if k and type(WowCompanionDB) == "table" then
             if type(WowCompanionDB.hubLy) == "table" then WowCompanionDB.hubLy[k] = nil end

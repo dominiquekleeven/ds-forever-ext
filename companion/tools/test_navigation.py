@@ -17,6 +17,7 @@ def rig():
     lua.execute("""
         time=0; qid=0; timers={}; quests={[42]=true,[43]=true,[44]=true}; watched={}
         WC={}; OPS={}; WowCompanionDB={focusNavigation=false,compass=false}
+        Enum={QuestWatchType={Manual=1}}
         function settle() local t=timers;timers={};for _,fn in ipairs(t) do fn() end end
         GetTime=function() return time end
         TN=function(fn) return fn() end;SN=TN;S=TN;TS=TN;TB=TN
@@ -47,6 +48,10 @@ def rig():
         num=function(n) return type(n)=='number' and n or nil end
     """)
     code = (ADDONS / "WowCompanionQuests/Quests.lua").read_text()
+    start = code.index("local keep = {")
+    end = code.index("WC.questWatchSeen =", start)
+    lua.execute(code[start:end] + "\nkeep_test=keep")
+    lua.globals().keep = lua.globals().keep_test
     for sig in ("local function superTracked(", "local function inLog("):
         start = code.index(sig)
         name = sig.split("function ")[1].split("(")[0]

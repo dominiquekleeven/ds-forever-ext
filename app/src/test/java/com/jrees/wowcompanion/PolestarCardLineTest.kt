@@ -74,4 +74,19 @@ class PolestarCardLineTest {
             assertTrue("The action line must be visible.", ink > 40)
         } finally { image.recycle() }
     }
+
+    /** ps9: the log line says why, and never a name or a title */
+    @Test fun theStepDocsLogLineSaysWhyAndNoNames() {
+        assertEquals("none (done) ps9", PolestarStep.diag(JSONObject().put("type", "pstep").put("v", "ps9").put("none", true).put("why", "done")))
+        assertEquals("none (-) ps6", PolestarStep.diag(JSONObject().put("type", "pstep").put("v", "ps6").put("none", true)))
+        val built = PolestarStep.diag(step().put("v", "ps9").put("k", "accept").put("q", 7)
+            .put("m", 1429).put("x", 0.4).put("y", 0.6))
+        assertEquals("step accept point quest line ps9", built)
+        assertTrue("no names in the line", !built.contains("Fennick") && !built.contains("Cloak"))
+        assertEquals("step turnin no spot looking back quest ps9", PolestarStep.diag(JSONObject().put("v", "ps9").put("k", "turnin")
+            .put("nl", true).put("lb", 4).put("q", 7).put("t", "Some Title")))
+        // a step with only its terse line still shows (never dropped as "nothing to show")
+        val only = PolestarStep.parse(JSONObject().put("type", "pstep").put("v", "ps9").put("nl", true).put("a", "Turn in to Brannoc Hillgrave"))
+        assertEquals("Turn in to Brannoc Hillgrave", only?.cardTitle)
+    }
 }

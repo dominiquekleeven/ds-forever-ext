@@ -88,7 +88,9 @@ jobs:
              --tests '*PolestarTabTest' \
              --tests '*DependencyPolestarTest' --tests '*StartScreenHeapTest' \
              --tests '*LauncherSetupHardenTest' --tests '*PauseDupTest' \
-             --tests '*BagsCursorTest' --tests '*InteractFieldKbdTest' \
+              --tests '*BagsCursorTest' --tests '*InteractFieldKbdTest' \
+             --tests '*PolestarManualTrackWinsTest' --tests '*MailRowTest' --tests '*MailAhI179Test' --tests '*ConfigPlayerWinsTest' \
+             --tests '*PolestarFocusSyncTest' --tests '*GameConfigOnceTest' \
             --tests '*ImportedAddonsTest' --tests '*PcAddonsWantTest' --tests '*SettingsTabsTest' \
             --tests '*PerformanceTileModelTest' --tests '*GpuDriverMenuTest' \
             --tests '*QuestieStartupTest' --tests '*DependencyQuestieTest' --tests '*AddonBackupsTest' \
@@ -121,7 +123,10 @@ jobs:
           "$RUNNER_TEMP/lua-tests/bin/python" -B companion/tools/test_polestar_package.py
           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_polestar_tab.py
           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_polestar_step.py
-          "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_polestar_skip.py
+           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_polestar_skip.py
+           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_polestar_own_hide.py
+           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_quests_focus.py
+           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_res_popup.py
           "$RUNNER_TEMP/lua-tests/bin/python" companion/tools/test_questie_replacement.py
           "$RUNNER_TEMP/lua-tests/bin/python" -B companion/tests/test_game_fps.py
           test -s "$QUESTIE_BUNDLE_ZIP"

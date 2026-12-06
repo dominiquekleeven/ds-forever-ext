@@ -27,7 +27,9 @@ package com.jrees.wowcompanion
  *                                 editor's pieces incl. the party block, the switch taps, the layout mask + cast bar hide, the meters, the HUD)
  *                        SKILLS  (per char) bagBinds (items on controller chords)
  *                        SETTINGS (account) compass, hideTips, aggroRings, lootTop (Top screen switches kept by the add-on)
- *                        NEVER   pqol, pskip (Polestar); npEnemies, npFriends, npFriendsOff, npFriendsSet (the player's OWN nameplate
+ *                        NEVER   pqol, pskip (Polestar); psOwnHide (which character's Polestar hide is ours to hand back: a reset must
+ *                                 not drop the record and leave Polestar hidden); npEnemies, npFriends, npFriendsOff, npFriendsSet (the
+ *                                 player's OWN nameplate
  *                                 values the add-on put aside: it gives them back itself when its plate switches go off); routeWp, chatTop,
  *                                 compassCal, compassCam (an experiment), layV, prdYv, prdCurve, camProbe, calProbe, qtDefaults,
  *                                 chatStyleSet2, cursorSoftSet (one-time moves, probes, calibrations: a reset would run them again)
@@ -73,9 +75,10 @@ package com.jrees.wowcompanion
  * else in the game is written (the leave-no-trace rule): the low-memory textures and the start's forced keys have no recorded original.
  *
  * THE GAME SETTINGS DS FOREVER CHANGES (Config.wtf, GameConfigWtf.ensure, at Play only, never while the game runs):
- *  - every start: gxApi, ResampleQuality, GamePadEnable, InputDeviceInterfaceStyle, gxMaximize, gxWindowedResolution (#305), the portal /
+ *  - every start: gxApi, GamePadEnable, InputDeviceInterfaceStyle, gxMaximize, gxWindowedResolution (#305), the portal /
  *    agentUID when wrong; the defaults only where missing (CONFIG_DEFAULTS, RenderScale #489); the old defaults once per folder (#293)
  *  - Low-memory graphics: the textures (LOW_MEMORY_GRAPHICS) and, on 8 / 12 GB Thors, LOW_MEMORY_8GB (recorded: Reset gives them back)
+ *  - ResampleQuality, RenderScale, and texture defaults: preserve player choices through GameConfigWtf.CONFIG_OURS.
  *  - Game account (#47): "Ask each time" removes a marked accountList; "Remembered" (the user's ruling 2026-11-20, A) marks the
  *    learned label "!" in accountList (Settings.gameAccountPick; no recorded original: the game rewrites the list itself; not reset)
  *  - ClientSettings_WORK_OPTIMS_BY_API_MASK (the user's ruling 2026-11-20, B): the server's value "16001,0xe,0x0,0x1ff", launch client
@@ -110,7 +113,7 @@ object ResetPlan {
         SPELLS to setOf("formSlotsBy", "smartModel", "cdLearn", "petSpellBy", "petDeadBy", "dpadZL", "srGone", "srBy", "srMacros", "genUse",
             "fix181", "keyProbe", "aclOurs", "aclReset1", "faceSwap", "faceCd", "combatFace", "macroRoom", "attack", "padLayout", "startOver",
             "castBarTab", "castBarShow", "castBarPShow"),
-        DB to setOf("pqol", "pskip", "npEnemies", "npFriends", "npFriendsOff", "npFriendsSet", "routeWp", "chatTop", "compassCal",
+        DB to setOf("pqol", "pskip", "psOwnHide", "npEnemies", "npFriends", "npFriendsOff", "npFriendsSet", "routeWp", "chatTop", "compassCal",
             "compassCam", "layV", "prdYv", "prdCurve", "camProbe", "calProbe", "qtDefaults", "chatStyleSet2", "cursorSoftSet",
             "realmOf", "realmFixBak", "who"),     // Safety k6: the realms each name was seen with, and the orphan keys' fold backups;
                                                   // k10: each character's GUID record (which key its settings live under)

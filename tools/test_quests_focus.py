@@ -204,12 +204,13 @@ check(len(acks) == 1 and not acks[0]['ok'] and acks[0].get('why') == 'did not ta
 check(any(x.get('type') == 'quests' for x in d), "the fresh list follows that refusal too")
 L.execute('REFUSE_FOCUS = nil')
 
-# 6. the route's pin stands: the focus renames the pin's quest and the map snapshot is asked for at once
-L.execute('WowCompanion.routeWp = { active = true, qid = 92703 }; SNAPS = {}')
+# 6. An explicit focus clears the retired planner pin and requests a map snapshot.
+L.execute('''WowCompanion.routeWp = { active = true, qid = 92703,
+    clear = function() WowCompanion.routeWp.active = false end }; SNAPS = {}''')
 n0 = int(L.eval('#SENT'))
 tap(L, "qpick", s3[93320]); tap(L, "qact", 2)
 d = docs(L, n0)
-check(int(L.eval('WowCompanion.routeWp.qid')) == 93320, "the pin now stands for the new quest", L.eval('WowCompanion.routeWp.qid'))
+check(not L.eval('WowCompanion.routeWp.active'), "the explicit focus clears the retired planner pin")
 check(L.eval('SNAPS[1]') == 'supertrack', "q48: the map snapshot is asked for at once (no SUPER_TRACKING_CHANGED fires)", L.eval('SNAPS[1]'))
 qd = [x for x in d if x.get('type') == 'quests']
 check(bool(qd) and qd[0]['q']['focus'] == 93320, "the quests document says the new focus", qd[0]['q'].get('focus') if qd else None)
@@ -227,7 +228,46 @@ words = sorted(need.words.values()) if need is not None else None
 check(words is not None and 'wolf meat: 3/8' in words and 'gnoll paw: 0/6' in words and not any('wolves' in w for w in words),
       "q56: the item objectives' words of every quest in the log, nothing else", words)
 check(need is not None and len(list(need.ids.keys())) == 0, "q56: no QuestieDB: no ids")
-check('local QV = "q70"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q70")
+# 8. q76 (issue 650, the user's ruling "Manual track wins"): the player's own pick in the GAME - a change of its focus that no code of
+# ours made (no super-track tag: WC.stSource is absent here) and that no quest event came near (not the game's auto-track) - goes in
+# the quests document as pk = {q, n}; a change beside a quest event is the game's auto-track, not a pick
+L.execute('KEEP = WowCompanion.focusKeep; KEEP.logAt = -100; KEEP.addId = nil; KEEP.ownQ = nil; KEEP.ownN = 0; FOCUS = 92703')
+n0 = int(L.eval('#SENT'))
+L.eval('KEEP.pickCheck()')
+L.execute('runTimers(NOW + 1)')
+pks = [x['q'].get('pk') for x in docs(L, n0) if x.get('type') == 'quests']
+check(bool(pks) and pks[-1] is not None and int(pks[-1]['q']) == 92703 and int(pks[-1]['n']) == 1,
+      "q76: the player's own pick is in the document as pk = {q, n}", pks)
+L.execute('KEEP.logAt = NOW; FOCUS = 93320')
+L.eval('KEEP.pickCheck()')
+L.execute('runTimers(NOW + 1)')
+check(int(L.eval('KEEP.ownN')) == 1, "q76: a change beside a quest event is the game's auto-track, not a pick", L.eval('KEEP.ownN'))
+L.execute('KEEP.addId = 93320; KEEP.addAt = NOW; C_QuestLog.GetQuestWatchType = function(id) return id == 93320 and 1 or 0 end')
+n0 = int(L.eval('#SENT'))
+L.eval('KEEP.pickCheck()')
+L.execute('runTimers(NOW + 1)')
+pks = [x['q'].get('pk') for x in docs(L, n0) if x.get('type') == 'quests']
+check(bool(pks) and pks[-1] is not None and int(pks[-1]['q']) == 93320 and int(pks[-1]['n']) == 2,
+      "q76: a quest just tracked as Manual is the player's pick even beside a quest event", pks)
+check('local QV = "q76"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q76")
+
+# Our tagged focus pushes and user waypoints are not manual quest choices.
+L.execute('KEEP.logAt = -100; KEEP.addId = nil; WowCompanion.stSource = function() return "the app" end')
+L.eval('KEEP.pickCheck()')
+check(int(L.eval('KEEP.ownN')) == 2, "our focus push does not count as a manual choice")
+L.execute('WowCompanion.stSource = nil; C_SuperTrack.IsSuperTrackingUserWaypoint = function() return true end')
+L.eval('KEEP.pickCheck()')
+check(int(L.eval('KEEP.ownN')) == 2, "a user waypoint does not count as a manual quest choice")
+
+# The Track action requests Manual. A client that rejects the type gets the plain fallback.
+L.execute('''WATCH = {}; WATCH_ARGS = {}; C_QuestLog.GetQuestWatchType = function(id) return WATCH[id] end
+    C_QuestLog.AddQuestWatch = function(id, kind) WATCH_ARGS[#WATCH_ARGS + 1] = {id, kind}; WATCH[id] = kind end''')
+tap(L, "qpick", s3[93320]); tap(L, "qact", 0)
+check(L.eval('WATCH_ARGS[1][2]') == 1 and L.eval('WATCH[93320]') == 1, "Track requests a Manual watch")
+L.execute('''WATCH = {}; WATCH_ARGS = {}; C_QuestLog.AddQuestWatch = function(id, kind)
+    WATCH_ARGS[#WATCH_ARGS + 1] = {id, kind}; if kind ~= nil then error("type unsupported") end; WATCH[id] = 0 end''')
+tap(L, "qpick", s3[93320]); tap(L, "qact", 0)
+check(L.eval('#WATCH_ARGS') == 2 and L.eval('WATCH[93320]') == 0, "Track falls back when the client rejects the watch type")
 
 print("ALL PASS" if fails == 0 else ("%d FAILED" % fails))
 sys.exit(1 if fails else 0)

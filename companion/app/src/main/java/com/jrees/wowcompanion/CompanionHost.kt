@@ -757,6 +757,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         Roads.files.onLoaded { mapView.postInvalidate() }
         mapView.onProbeOptions = { bits -> worldMapRoom.sendProbeOptions(bits) }   // Map: Sparkles to the add-on (Map.lua mp3)
         worldMapRoom.onLeave = { show(Room.HOME) }
+        worldMapRoom.onTrackPicked = { id -> mapView.playerTracked(id) }
         worldMapRoom.onFocusQuest = { id -> mapView.psRelease(); homeView.focusQuest(id, explicit = true) { } }
         worldMapRoom.onUntrackQuest = { id -> homeView.untrackQuest(id) { } }
         worldMapRoom.onUnfocusQuest = { id -> mapView.psRelease(); mapView.focusCleared(id); homeView.unfocusQuest(id) { } }
@@ -774,6 +775,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         worldMapRoom.psMenu = questsView.psMenu
         questsView.psMenu.onPress = { psHandoff.playerPressed() }          // fix/desk-click-switch: the player's press ends the hand-off
         questsView.onFocusPicked = { id, on -> mapView.psRelease(); if (!on) mapView.focusCleared(id) }
+        questsView.onTrackPicked = { id -> mapView.playerTracked(id) }
         // pg1: the Polestar tab's X / Y (the one pnav Skip / Previous tap), its fight state, and Home's / the Map room's "Choose your
         // path" row (D4): the Quests room straight on the choice
         questsView.onPolestarSkip = { prev -> polestarSkipTap(prev) }
@@ -2856,6 +2858,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         mapView.onAggro()
     }
 
+    private var psDiagSaid: String? = null
+
     private fun handleMessage(msg: JSONObject) {
         // the problem report's log: the document summarized (types and flags, never its words; names only to hide them)
         runCatching { DiagLog.doc(msg) }
@@ -2933,6 +2937,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // pad14: WoW's hardware cursor setting before / after DS Forever's one switch to the software cursor
         if (msg.optString("probe") == "cursorsoft") Log.i("WCCURSOR", "gxCursor before ${msg.optString("before")} set ${msg.optString("set")} after ${msg.optString("after")}")
         if (msg.optString("probe") == "partyerr") Log.w("WCPARTY", "party error (${msg.optString("u")}): ${msg.optString("err")}")
+        if (msg.optString("probe") == "corpse") Log.i("WCDLG", "corpse probe: ${msg.optJSONObject("corpse")}")
         // prd16 / uf16 (issue #181): what a fight's aura reads gave the top screen's HUD row / target bar, once per kind (WCLOG: the report
         // carries it)
         if (msg.optString("probe") == "aurasec") Log.i("WCLOG", AuraProbe.line(msg))
@@ -3050,7 +3055,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             }
             "pnavroute" -> if (current) { mapView.polestar.onRoute(msg, SystemClock.elapsedRealtime()); mapView.invalidate() }
             "pqol" -> if (current) { PolestarQol.onDoc(msg); if (::settingsView.isInitialized) settingsView.postInvalidate() }     // pq1: Polestar's automation
-            "pstep" -> if (current) { mapView.onPolestarStep(msg); if (room == Room.MAP) worldMapRoom.postInvalidate() }   // ps1: the light blue row
+            "pstep" -> if (current) {
+                PolestarStep.diag(msg).let { if (it != psDiagSaid) { psDiagSaid = it; Log.i("WCMAP", "polestar step: $it") } }
+                mapView.onPolestarStep(msg); if (room == Room.MAP) worldMapRoom.postInvalidate()
+            }
             // pg1: the Polestar tab (Map.lua WC.pg); pguide also heads Home's list and the Map room's ("Polestar · <zone>", D6)
             "pguide", "pgsteps", "pglist", "pgstep", "pgroute", "pgop" -> if (current) {
                 questsView.onPolestarDoc(msg)

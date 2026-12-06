@@ -88,7 +88,8 @@ class ParallelReleaseTest(unittest.TestCase):
     def test_selected_backports_and_polestar_pin_stay_in_release_gates(self):
         for name in ("StartScreenHeapTest", "LauncherSetupHardenTest", "PauseDupTest",
                      "BagsCursorTest", "InteractFieldKbdTest", "DependencyPolestarTest",
-                     "PolestarCardLineTest", "PolestarStartedGuideTest"):
+                      "PolestarCardLineTest", "PolestarStartedGuideTest",
+                      "PolestarManualTrackWinsTest", "MailRowTest", "MailAhI179Test", "ConfigPlayerWinsTest"):
             self.assertIn(f"--tests '*{name}'", JOBS["tests"])
         for script in ("test_polestar_tab.py", "test_polestar_step.py", "test_polestar_skip.py"):
             self.assertIn(f"tools/{script}", JOBS["tests"])
@@ -97,6 +98,8 @@ class ParallelReleaseTest(unittest.TestCase):
         self.assertIn('test -s "$POLESTAR_SRC/Polestar.toc"', JOBS["tests"])
         self.assertIn("companion/tools/test_polestar_package.py", JOBS["tests"])
         self.assertIn("tools/test_hud_switches.py", JOBS["tests"])
+        for script in ("test_polestar_own_hide", "test_quests_focus", "test_res_popup"):
+            self.assertIn(f"tools/{script}.py", JOBS["tests"])
 
     def test_tomtom_uses_the_same_version_specific_source_in_setup_and_ci(self):
         registry = (Path(__file__).resolve().parents[1] /

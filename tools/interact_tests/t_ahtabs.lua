@@ -127,7 +127,7 @@ for round = 1, 3 do
     chk("round " .. round .. " " .. t .. ": Reset has a cell", d.auction.act.reset ~= nil)
     chk("round " .. round .. " " .. t .. ": Post has a cell", d.auction.act.spost ~= nil)
     chk("round " .. round .. " " .. t .. ": the durations and Buyout only have cells", d.auction.act.sd_1 ~= nil and d.auction.act.sd_3 ~= nil and d.auction.act.sbo ~= nil)
-    -- i172 merged on i171 (code 1504): the favourites' star (isell, after the form's 14) and Favorites (ipick, before the categories)
+    -- The star follows the mailbox's 5 cells and the form's 14 cells. Favorites stays before the categories.
     chk("round " .. round .. " " .. t .. ": the star and Favorites have cells", d.auction.act.fav ~= nil and d.auction.act.favs ~= nil)
     favCols = favCols or { d.auction.act.fav, d.auction.act.favs }
     chk("round " .. round .. " " .. t .. ": their columns never moved", d.auction.act.fav == favCols[1] and d.auction.act.favs == favCols[2])
@@ -142,7 +142,7 @@ for round = 1, 3 do
   end
 end
 chk("Reset's column never moved", (function() local c = P.ns.iact.byKey["ahreset"]; return c ~= nil end)())
-chk("the star is isell's 15th fixed cell (after the form's 14)", P.ns.isell.byKey["ahfav"] == 14, P.ns.isell.byKey["ahfav"])
+chk("the star follows the mailbox's 5 cells and the form's 14 cells", P.ns.isell.byKey["ahfav"] == 19, P.ns.isell.byKey["ahfav"])
 chk("Favorites is ipick's first cell", P.ns.ipick.byKey["ahcat fav"] == 0, P.ns.ipick.byKey["ahcat fav"])
 chk("the form's cells are on isell", P.ns.isell and P.ns.isell.byKey["ahspost"] ~= nil and not P.ns.iact.byKey["ahspost"])
 

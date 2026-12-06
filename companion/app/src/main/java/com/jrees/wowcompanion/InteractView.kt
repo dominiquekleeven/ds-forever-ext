@@ -837,7 +837,11 @@ class InteractView(context: Context) : View(context) {
             }
             Kind.MAIL -> {
                 val ml = d.optJSONObject("mail")
-                for (l in arr(ml, "mails")) out.add(Entry("mail ${l.optInt("i")}", slotOf(l), l, K_MAIL))
+                // Interact i180: a letter's own cell (an older add-on), else the mailbox's low / high letter cell (MailRow)
+                val ma = ml?.optJSONObject("act")
+                val lo = ma?.let { slotOf(it, "rowLo") } ?: -1
+                val hi = ma?.let { slotOf(it, "rowHi") } ?: -1
+                for (l in arr(ml, "mails")) out.add(Entry("mail ${l.optInt("i")}", MailRow.cell(slotOf(l), lo, hi, l.optInt("i")), l, K_MAIL))
                 ml?.optJSONObject("open")?.let { o ->
                     val i = o.optInt("i")
                     for (it in arr(o, "items")) out.add(Entry("mailtake $i ${it.optInt("a")}", slotOf(it), it, K_MAIL))
@@ -943,6 +947,15 @@ class InteractView(context: Context) : View(context) {
      * [pick] > 0 (i172, the auction house's star on a result row) sends the count cell pick-1 first ALWAYS (row 1 too): the row it names.
      */
     private fun send(cmd: String, slot: Int, count: Int = 1, pick: Int = 0) {
+        // Interact i180: a letter with no cell of its own is pressed on the mailbox's letter cell, its number first (MailRow). This fork
+        // has no AH listing press in tap(), so every tap comes through here; the translate is the same guard for all of them.
+        if (kind == Kind.MAIL && cmd.startsWith("mail ")) {
+            val ml = doc?.optJSONObject("mail")
+            val own = arr(ml, "mails").firstOrNull { "mail ${it.optInt("i")}" == cmd }?.let { slotOf(it) } ?: -1
+            val ma = ml?.optJSONObject("act")
+            val p = MailRow.press(cmd, own, ma?.let { slotOf(it, "rowLo") } ?: -1, ma?.let { slotOf(it, "rowHi") } ?: -1)
+            if (p != null && p.cmd != cmd) { send(p.cmd, p.slot, pick = p.pick); return }
+        }
         val now = System.currentTimeMillis()
         blocked(now)?.let { note(it, false); return }
         if (slot < 0) { note("The game gave this no tap cell", false); return }
@@ -2909,7 +2922,7 @@ class InteractView(context: Context) : View(context) {
             if (hdr != null) {
                 val oe = entry("mail $showI")
                 val ob = RectF(bx - 250f, cy - 55f, bx, cy + 56f)
-                stripButton(c, ob, "Open", "go", oe != null && oe.slot >= 0, busy && pendingCmd == oe?.cmd, "rev_a")
+                stripButton(c, ob, "Open", "go", oe != null && oe.slot >= 0, busy && MailRow.waiting(pendingCmd, oe?.cmd), "rev_a")
                 goCmd = oe
             } else {
                 c.drawText(Tr.t("No mail"), w.left, w.top + 30f, UiKit.inkPaint(26f))

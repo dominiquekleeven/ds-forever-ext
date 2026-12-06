@@ -2,7 +2,20 @@
 
 Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an official upstream release.
 
-This version is **1.0.38-ext.17**, version code **1537**. Install the signed release over the existing Ext app without uninstalling or clearing data. The sections below retain earlier release history.
+This version is **1.0.38-ext.18**, version code **1538**. Install the signed release over the existing Ext app without uninstalling or clearing data. The sections below retain earlier release history.
+
+### Ext.18 selected upstream fixes
+
+- Keep Polestar cards visible when an open goal has no focus group or waypoint. Check progress values safely before comparisons.
+- Use Polestar's own Hide API to prevent target-list flashes. Restore only hides made by DS Forever. Keep the player's visibility choice and combat guards.
+- Let manual quest tracking take priority over Polestar focus sync. Keep native quest focus, Questie, and abandon safeguards.
+- Fix disabled mailbox controls and opening inbox letters 41–50. Keep Send Mail text when fields change.
+- Preserve the player's graphics choices at launch. Keep required window, input, and frame settings.
+- Offer a checked corpse-recovery Accept fallback when the native prompt is missing.
+- Keep Polestar 0.4.4.2, native AH, driver choices, 30 FPS + Lossless 2× defaults, and logout-only saves. No Duo memory changes, Smart Graphics, new drivers, or Home redesign.
+- Companion set 438 installs the changed bridge at the next full game launch. Close WoW fully first. Do not uninstall or clear app data.
+- Local checks passed: 911 JVM tests with no failures or skips, plus 32 Lua and source-check scripts. Publication requires the signed-build and test gates to pass.
+- See [the backport record](UPSTREAM_BUGFIX_BACKPORTS.md) and [validation record](UPSTREAM_EXT18_VALIDATION.md). Physical Thor gameplay remains unverified.
 
 ### Ext.17 selected fixes and Polestar update
 
