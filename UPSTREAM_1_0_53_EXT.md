@@ -1,13 +1,13 @@
 # Upstream 1.0.53 integration
 
-Status: release preparation for Ext.20. Publication is pending. Ext.19 was not published.
+Status: release preparation for Ext.21. Publication is pending. Ext.19 and Ext.20 were not published.
 
 | Item | Value |
 | --- | --- |
 | Fork baseline | `587694bed`, Ext.18 |
 | Upstream snapshot | `f4f7031aa`, `v1.0.53` |
 | Common source baseline | `7552e1f31`, `v1.0.38` |
-| App version | `1.0.53-ext.20`, code `1540` |
+| App version | `1.0.53-ext.21`, code `1541` |
 | Companion set | `533` |
 | Backup and recovery | `/home/apc/infra/backups/ds-upstream53-20261213T115000Z/RECOVERY.md` |
 
@@ -63,6 +63,7 @@ Experimental Mesa and DD-Turnip packages are not added. Existing Ext driver choi
 | Check | Result |
 | --- | --- |
 | Python and Lua release/feature selection | 60 scripts passed |
+| Source-archive release checks | All 60 passed from a source copy with no `.git` directory, including the pinned encoder comparison |
 | Bundled Lua 5.1 syntax | 31 files passed |
 | Add-on manifest | Exact 63-file set passed |
 | Native page-out host tests | Passed with isolated test processes |
@@ -99,6 +100,8 @@ The user authorized release fixes and publication on 14 December 2026. A signed 
 `tools/build-vulkan-renderer.sh` rebuilds the modern renderer with pinned public dependencies. The release candidate includes the lock fixes in the rebuilt `libvulkan_renderer.so`, SHA-256 `73c1a7857999371985e069674d8e30b69fc5bebbb7b78132018d8e702a20c0b2`. Repeat builds matched. The build uses an out-of-tree source copy because the inherited CMake file also declares an unrelated `winlator` target with absent source files. Static ABI checks passed. Device behavior remains unverified.
 
 Ext.19 CI built the signed APK and passed its JNI audits, but the renderer hash gate rejected it. Android packaging stripped the already-stripped binary again. The local debug strip task reproduced the change from `73c1a785...` to `c624f5cf...`. Ext.20 excludes only this library from that second strip step. The local Android strip task then preserved the exact reviewed bytes. All eleven workflow tests and four package-input tests passed. The exact-byte package gate remains enabled. The failed Ext.19 tag stays unchanged.
+
+Ext.19 CI also found that the frame-budget test could not load an old Git revision in its shallow checkout. Its app and companion JVM gates passed. Ext.21 stores the exact v1.0.38 encoder baseline as a hash-checked test fixture. It keeps all encoder comparisons and frame-budget assertions. Ext.20 was cancelled as superseded. Both earlier tags stay unchanged.
 
 The new GNAudio payload is rebuilt from public source `fae5e10ab9ca3983d982de4d0f89fe451577049e`. Host tests, 16 KB alignment, and the upstream payload check passed. The exact source archive will accompany the release. See `licenses/gnaudio/BUILD-RECEIPT.txt`. This closes the new audio source-revision gap, not unrelated inherited rights questions in [the release notices](RELEASE_NOTICES.md).
 

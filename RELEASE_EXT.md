@@ -2,9 +2,9 @@
 
 Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an official upstream release.
 
-This version is **1.0.53-ext.20**, version code **1540**. Install the signed release over the existing Ext app without uninstalling or clearing data. The sections below retain earlier release history.
+This version is **1.0.53-ext.21**, version code **1541**. Install the signed release over the existing Ext app without uninstalling or clearing data. The sections below retain earlier release history.
 
-### Ext.20 upstream 1.0.53 integration
+### Ext.21 upstream 1.0.53 integration
 
 - Integrate reviewed upstream changes through `v1.0.53`. This is an Ext test release, not an official upstream release.
 - Update controller hold and release handling, Unicode input, chat tabs, friend and guild views, dungeon tools, professions, Bags, and Home layout tools.
@@ -12,6 +12,7 @@ This version is **1.0.53-ext.20**, version code **1540**. Install the signed rel
 - Reduce loading-screen math cost without changing its light formulas or the 6 ms host-test budget. Rebuild the native renderer with the frame-generation lock fixes.
 - Build Direct audio from pinned public source. Include its source archive and build receipt with the release.
 - Preserve the already-stripped renderer bytes during APK packaging. The Ext.19 candidate failed this check and was not published. Keep its failed tag unchanged.
+- Keep a pinned encoder fixture for frame-budget regression tests. These checks no longer need old Git history. Ext.20 was superseded before publication. Earlier tags stay unchanged.
 - Keep current authentication. Do not add upstream account sign-out, account handover, or China-region sign-in.
 - Keep imported and System GPU drivers, Questie and TomTom, native navigation, native Auction House protections, Polestar settings and manual tracking, and logout-only saves.
 - Keep the 30 FPS + Lossless 2× defaults and independent measured FPS counters. Do not add experimental Mesa or DD-Turnip packages.

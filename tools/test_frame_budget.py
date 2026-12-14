@@ -21,9 +21,10 @@ growth (the collector stopped while measuring).
   I  a rider that throws never stops the others; a fight that starts mid-drain drops the heartbeat's riders and owes the heartbeat
 Prints the worst single frame per scenario (the numbers the report quotes). Needs lupa. Exit code 1 on any failure."""
 import json
+import hashlib
 import os
-import subprocess
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wowstub as ws  # noqa: E402
@@ -243,12 +244,11 @@ def per_frame_ok(fs, limit=1):
 
 
 # ================================================================ A. the encoder, byte for byte
-BASE_REV = next((r for r in ("807640673", "7552e1f31") if subprocess.run(
-    ["git", "cat-file", "-e", r + "^{commit}"], cwd=ws.ROOT, capture_output=True).returncode == 0), None)
-# upstream's own test names 807640673; the fork's history does not carry that commit, and its merge base (7552e1f31, v1.0.38) has the
-# same base encoder (WC.encode is unchanged between the two: the frame-budget work adds encodeWith/encodeParts only)
-BASE_SAFETY = subprocess.run(["git", "show", BASE_REV + ":companion/app/src/main/assets/companion/addons/WowCompanion/Safety.lua"],
-                             cwd=ws.ROOT, capture_output=True).stdout.decode("utf-8") if BASE_REV else ""
+# Keep the unchanged base encoder available in shallow checkouts and source archives.
+# Source: 7552e1f31086ad64c59f29434a11ec6638176534, v1.0.38, WowCompanion/Safety.lua.
+BASE_BYTES = (Path(__file__).resolve().parent / "fixtures/frame-budget/Safety-v1.0.38.lua").read_bytes()
+assert hashlib.sha256(BASE_BYTES).hexdigest() == "e02b68247d134063418d470984bea81a5cbe9bc6f9858fc148d76f241c4c662f"
+BASE_SAFETY = BASE_BYTES.decode("utf-8")
 if os.environ.get("FB_ADDONS"):
     print("(FB_ADDONS: measuring another copy of the set; its checks are informational)")
 elif BASE_SAFETY:
@@ -295,7 +295,7 @@ elif BASE_SAFETY:
     check(diff == [], "A. WC.encode / encodeWith / encodeParts write byte for byte what the base encoder writes (%d fixtures)"
           % int(E.eval("#FIX")), diff)
 else:
-    check(False, "A. the base Safety.lua could be read from git (807640673, else the fork's merge base 7552e1f31)")
+    check(False, "A. the pinned base Safety.lua fixture is available")
 
 # ================================================================ B. one heartbeat
 W = L.eval("WC")
