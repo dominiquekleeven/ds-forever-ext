@@ -30,6 +30,11 @@ L.execute("WowCompanion.pad.rows.pause.handler(nil, 29)")
 assert L.eval("FPS_CALLS") == 1
 print("PASS one pause:28 player action toggles once; unrelated columns do not")
 
+L.execute("JOURNAL_TIP = nil; WowCompanion.djt = { tips = function(k) JOURNAL_TIP = k end }; WowCompanion.pad.rows.pause.handler(nil, 16); WowCompanion.pad.rows.pause.handler(nil, 28)")
+assert L.eval("JOURNAL_TIP") == 1
+assert L.eval("FPS_CALLS") == 1, "a journal request must not toggle the FPS counter"
+print("PASS a prefixed journal request shares column 28 without toggling FPS")
+
 # A client with the native binding but no ToggleFramerate global must still work.
 L.execute("ToggleFramerate = nil; BIND_CALLS = 0; function RunBinding(command) assert(command == 'TOGGLEFPS'); BIND_CALLS = BIND_CALLS + 1 end")
 L.execute("WowCompanion.pad.rows.pause.handler(nil, 28)")

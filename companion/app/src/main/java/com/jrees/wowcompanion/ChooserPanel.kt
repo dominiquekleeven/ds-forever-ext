@@ -39,6 +39,7 @@ class ChooserPanel(context: Context) : View(context) {
     private object Back
     private val menuHits = ArrayList<Pair<RectF, Int>>()
     private var menuPressed = -1
+    private var menuCursor = -1
 
     private val refresh: () -> Unit = { post { update() } }
 
@@ -47,6 +48,8 @@ class ChooserPanel(context: Context) : View(context) {
         ModeBridge.onChange(refresh)
         SetupBridge.onChange(refresh)
         ModeBridge.keyHandler = keys
+        // the Menu's Graphics section (fix/fsg-release-limits) reads and writes Settings > Performance's own stores
+        runCatching { Settings.init(context); FrameGen.init(context); SmartGraphics.init(context) }
         update()
     }
 
@@ -96,7 +99,7 @@ class ChooserPanel(context: Context) : View(context) {
         area.set(0f, 0f, width.toFloat(), height.toFloat())
         // the loading reveal's bottom part (the scene behind both screens), moving while the chooser shows
         LoadingScene.draw(c, area, top = false)
-        if (page != Page.NONE) postInvalidateDelayed(LoadingScene.FRAME_MS)
+        if (page != Page.NONE) redrawIn(LoadingScene.FRAME_MS)
         hits.clear()
         when (page) {
             Page.CHOOSER -> drawChooser(c)
@@ -112,15 +115,36 @@ class ChooserPanel(context: Context) : View(context) {
         c.drawText(Tr.t("Menu"), width / 2f, MARGIN + 62f, title)
         val footY = footTop()
         val x = RectF(MARGIN, footY, MARGIN + SIDE_W, footY + BUTTON_H)
-        footPanel(c, x.right + GAP, width - MARGIN, SetupFlow.status(null, SetupBridge.checksPass(), LoadingScene.now()))
+        footPanel(c, x.right + GAP, width - MARGIN, footWords())
         StartMenu.draw(c, RectF(MARGIN, MARGIN + 110f, width - MARGIN, footY - GAP * 2), menuPressed, menuHits, x, game = false)
-        // the region list / card has its own cursor (StartMenu.picker); the Menu's comes back on Region when it shuts
+        // the region list / card has its own cursor (StartMenu.picker); the Menu's comes back on Region when it shuts, on Graphics when
+        // the Graphics section shuts (its buttons are the Menu's own: the cursor starts on its first)
+        StartMenu.takeCursor()?.let { menuCursor = it }
         val pick = StartMenu.focusId()
-        if (!GpuDriverMenu.open) menuHits.firstOrNull { it.second == pick }?.let { box(c, it.first) }
+        if (pick == null && menuHits.none { it.second == menuCursor }) menuCursor = menuHits.getOrNull(1)?.second ?: -1
+        menuHits.firstOrNull { it.second == (pick ?: menuCursor) }?.let { box(c, it.first) }
+    }
+
+    /** the D-pad on the Menu */
+    private fun menuMove(dx: Int, dy: Int) {
+        val at = menuHits.firstOrNull { it.second == menuCursor }?.first ?: return
+        val places = menuHits.filter { it.second != menuCursor }.map { Triple(it.second, it.first.centerX(), it.first.centerY()) }
+        StartMenu.nearest(places, at.centerX(), at.centerY(), dx, dy)?.let { menuCursor = it }
     }
 
     /** the foot's row: the status line in its panel, framed by the two side buttons, as on the waiting screen (StartView) */
     private fun footTop() = height - MARGIN - BUTTON_H
+
+    /**
+     * the foot's line: the status, or - once the checks have passed - the low-memory notice (fix/duo-city-memory; the owner, 2026-12-02:
+     * "The game before I can even get to the settings"): after [LastRun.NOTICE_AT] low-memory kills of the game in a row, one line that
+     * points at the Menu's Graphics driver ([LastRun.noticeWords])
+     */
+    private fun footWords(): String {
+        val pass = SetupBridge.checksPass()
+        val notice = if (pass) LastRun.noticeWords(LastRun.lowKills, StartMenu.driverRow(false)) else null
+        return notice?.let { Tr.t(it) } ?: SetupFlow.status(null, pass, LoadingScene.now())
+    }
 
     private fun footPanel(c: Canvas, left: Float, right: Float, words: String) {
         val top = footTop()
@@ -146,7 +170,7 @@ class ChooserPanel(context: Context) : View(context) {
         val footY = footTop()
         val colW = (width - MARGIN * 2 - GAP * 2) / 2f
         val now = android.os.SystemClock.uptimeMillis()
-        if (feedback.animating(now, false)) postInvalidateDelayed(LoadingScene.FRAME_MS)
+        if (feedback.animating(now, false)) redrawIn(LoadingScene.FRAME_MS)
         for ((i, mode) in StartMode.Mode.values().withIndex()) {
             val left = MARGIN + i * (colW + GAP * 2)
             modeCard(c, RectF(left, top, left + colW, footY - GAP * 2), mode, now)
@@ -156,7 +180,7 @@ class ChooserPanel(context: Context) : View(context) {
         footButton(c, report, "Menu", StartMode.Cell(StartMode.Mode.LOCAL, StartMode.Row.FOOT), now)
         footButton(c, shortcuts, "Shortcuts", StartMode.Cell(StartMode.Mode.STREAM, StartMode.Row.FOOT), now)
         // the status line ("Ready": the checks have passed; the user, 2026-10-28, a status line always)
-        footPanel(c, report.right + GAP, shortcuts.left - GAP, SetupFlow.status(null, SetupBridge.checksPass(), LoadingScene.now()))
+        footPanel(c, report.right + GAP, shortcuts.left - GAP, footWords())
     }
 
     private fun modeCard(c: Canvas, card: RectF, mode: StartMode.Mode, now: Long) {
@@ -177,7 +201,7 @@ class ChooserPanel(context: Context) : View(context) {
         val mainTop = footY - GAP * 2 - MAIN_H
         val colW = (width - MARGIN * 2 - GAP * 2) / 2f
         val now = android.os.SystemClock.uptimeMillis()
-        if (feedback.animating(now, false)) postInvalidateDelayed(LoadingScene.FRAME_MS)
+        if (feedback.animating(now, false)) redrawIn(LoadingScene.FRAME_MS)
         for ((i, mode) in StartMode.Mode.values().withIndex()) {
             val left = MARGIN + i * (colW + GAP * 2)
             modeCard(c, RectF(left, top, left + colW, mainTop - GAP * 2), mode, now)
@@ -327,7 +351,23 @@ class ChooserPanel(context: Context) : View(context) {
         if (code !in KEYS) return false
         if (!down) return true
         if (StartMenu.open && page == Page.CHOOSER) {
-            StartMenu.key(code, down)
+            // the region list / card first: D-pad and A browse it, B one step back, nothing saved before Switch
+            if (StartMenu.picker.open) when (code) {
+                KeyEvent.KEYCODE_BUTTON_B -> StartMenu.back()
+                KeyEvent.KEYCODE_BUTTON_A -> StartMenu.pickerA()
+                KeyEvent.KEYCODE_DPAD_LEFT -> StartMenu.pickerMove(-1, 0)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> StartMenu.pickerMove(1, 0)
+                KeyEvent.KEYCODE_DPAD_UP -> StartMenu.pickerMove(0, -1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> StartMenu.pickerMove(0, 1)
+            } else when (code) {
+                // B: out of the Graphics section first, then the Menu shuts
+                KeyEvent.KEYCODE_BUTTON_B -> if (!StartMenu.back()) StartMenu.open = false
+                KeyEvent.KEYCODE_BUTTON_A -> StartMenu.press(menuCursor)
+                KeyEvent.KEYCODE_DPAD_LEFT -> menuMove(-1, 0)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> menuMove(1, 0)
+                KeyEvent.KEYCODE_DPAD_UP -> menuMove(0, -1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> menuMove(0, 1)
+            }
             invalidate()
             return true
         }
@@ -364,7 +404,7 @@ class ChooserPanel(context: Context) : View(context) {
                 MotionEvent.ACTION_DOWN -> menuPressed = at
                 MotionEvent.ACTION_UP -> {
                     val was = menuPressed; menuPressed = -1
-                    if (was >= 0 && was == at) StartMenu.press(at)
+                    if (was >= 0 && was == at) { if (!StartMenu.picker.open) menuCursor = at; StartMenu.press(at) }
                 }
                 MotionEvent.ACTION_CANCEL -> menuPressed = -1
             }

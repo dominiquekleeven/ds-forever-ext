@@ -174,6 +174,7 @@ import com.winlator.xenvironment.components.GuestProgramLauncherComponent
 import com.winlator.xenvironment.components.NetworkInfoUpdateComponent
 import com.winlator.xenvironment.components.MicrophoneComponent
 import com.winlator.xenvironment.components.PulseAudioComponent
+import app.gamenative.audio.GnAudio
 import com.winlator.xenvironment.components.SysVSharedMemoryComponent
 import com.winlator.xenvironment.components.VirGLRendererComponent
 import com.winlator.xenvironment.components.VortekRendererComponent
@@ -686,6 +687,13 @@ fun XServerScreen(
         // (measured as constant multi-exposure ghosting on the X11/turnip
         // present path). Native generation is after X11 Present: keep its base-game idle pacing, but not the output hint.
         xServerView?.setFrameRateLimit(if (isLsfgAvailable && lsfgMultiplier >= 2) 0 else limit)
+        // Only the lsfg-vk LAYER reads the limit (its conf.toml). With the NATIVE backend (frames made in our renderer, the guest
+        // presents once per real frame) nothing else did, so with frame generation on the game ran uncapped (measured on an Adreno 740
+        // Thor: guest 33-40 fps with a 30 limit, "PANEL-BOUND"). Here the Present extension keeps pacing the guest at the limit unless
+        // the layer really paces it; the renderer's display hint above stays off. (PR 615, based on a pull request by RenaeTheRaven.)
+        val layerPaces = isLsfgAvailable && lsfgMultiplier >= 2 && !LsfgVkManager.isNativeBackend(container)
+        Timber.i("frame limit %d, frame gen x%d, guest paced by %s", limit, lsfgMultiplier,
+            if (layerPaces) "the lsfg-vk layer" else if (limit > 0) "the Present extension" else "nothing (Off)")
         xServerView?.getxServer()
             ?.getExtension<PresentExtension>(PresentExtension.MAJOR_OPCODE.toInt())
             ?.setFrameRateLimit(LsfgVkManager.presentFpsLimit(limit, isLsfgAvailable && lsfgMultiplier >= 2,
@@ -1464,11 +1472,17 @@ fun XServerScreen(
         exit(xServerView!!.getxServer().winHandler, frameRating, container, appId, onExit, navigateBack, "activity_destroyed")
     }
     val onKeyEvent: (AndroidEvent.KeyEvent) -> Boolean = {
-        val isKeyboard = Keyboard.isKeyboardDevice(it.event.device)
-        val isPhysicalKeyboard = isKeyboard && it.event.device?.isVirtual != true
         val isGamepad = ExternalController.isGameController(it.event.device)
+        // upstream WoW Forever 85f5d19 (their issue 99): keys from an external non-keyboard device (an MMO mouse's side buttons)
+        // go to the game as keys too. Never a controller: isGamepad first, and Keyboard.isExternalKey refuses any device with a
+        // controller source, built-in devices, and pad buttons / D-pad keys (DS Forever's own pad channel is untouched)
+        val isKeyboard = Keyboard.isKeyboardDevice(it.event.device) || (!isGamepad && Keyboard.isExternalKey(it.event))
+        val isPhysicalKeyboard = isKeyboard && it.event.device?.isVirtual != true
         // DS Forever fork 3c: a COPY of every pad key to DS Forever's readers (nothing consumed; the game gets it as before)
         if (isGamepad) com.jrees.wowcompanion.PadFeed.key(it.event)
+        // the owner, test 1552 ("the stuck keys prompt isnt even correct half the time"): a pad press here IS the game having the
+        // controller - the proof single screen mode's "Tap the game for the controller" plate is checked against (PadAtGame)
+        if (isGamepad) com.jrees.wowcompanion.PadAtGame.key(it.event)
         // issues #16 / #84 / #116 / #147: the first press per device and the run's count, in the problem report (PadDiag)
         com.jrees.wowcompanion.PadDiag.key(it.event, isGamepad, "game screen")
         val waitingForManualResume =
@@ -1515,6 +1529,24 @@ fun XServerScreen(
             // presses: a release always passes, so nothing sticks down. DS Forever's own copy (PadFeed, above) still gets them
             if (it.event.repeatCount == 0) com.jrees.wowcompanion.SetupBridge.log?.invoke("pop-up: ${KeyEvent.keyCodeToString(it.event.keyCode)} held back from the game")
             true
+        } else if (isGamepad && com.jrees.wowcompanion.PopupHold.holdsKey(false, it.event.keyCode, it.event.action == KeyEvent.ACTION_DOWN,
+                room = com.jrees.wowcompanion.SetupBridge.roomShoulderPress(it.event.keyCode, it.event.action == KeyEvent.ACTION_DOWN,
+                    it.event.repeatCount))) {
+            // DS FOREVER (the user, 2026-11-25: "...make them so that L and R shift the tabs left and right"): a tabbed room (Character,
+            // Group Finder, Professions, Social) owns L / R - they step its tab row from DS Forever's own copy (PadFeed, above) - so the
+            // game never gets the bumper press too (LB is its emulated Ctrl, RB its targeting / bar paging). A release always passes
+            true
+        } else if (isGamepad && com.jrees.wowcompanion.PopupHold.holdsKey(false, it.event.keyCode, it.event.action == KeyEvent.ACTION_DOWN,
+                trigger = com.jrees.wowcompanion.SetupBridge.roomTriggers)) {
+            // DS FOREVER (the 1536 DS menu, the user: "HOLD THEM BACK from the game while a room is open, so they only switch rooms"): a
+            // room on single screen mode's menu stage owns ZL / ZR (the next / previous room from DS Forever's own copy, PadFeed); their
+            // digital keys never reach the game meanwhile (the analog pull: WinHandler.holdOut). A release always passes
+            true
+        } else if (isGamepad && com.jrees.wowcompanion.LaunchLoad.holdsPad() && it.event.action == KeyEvent.ACTION_DOWN) {
+            // DS FOREVER (the launch screen, 2026-11-24): until the game's first picture nothing of the game shows, so a press never
+            // reaches it (a stray A at its login screen); a release always passes, so nothing sticks down. The abort chord and DS
+            // Forever's own copy (PadFeed, above) still get every press
+            true
         } else {
             var handled = false
             if (isGamepad) {
@@ -1527,14 +1559,31 @@ fun XServerScreen(
                 val assignedSlot = ControllerManager.getInstance().getSlotForDevice(it.event.deviceId)
                 // 1.0.29 key lag ("insane input lag on my face buttons"): the press's event time -> the game's handler, rate-limited
                 com.jrees.wowcompanion.KeyLag.atGame(it.event)
-                if (assignedSlot > 0) {
-                    handled = winHandler.onKeyEvent(it.event)
-                } else {
-                    winHandler.setCurrentController(it.event.deviceId)
-                    handled = physicalControllerHandler?.onKeyEvent(it.event) == true
-                    if (!handled) handled = PluviaApp.inputControlsView?.onKeyEvent(it.event) == true
-                    // Final fallback to WinHandler passthrough
-                    if (!handled) handled = winHandler.onKeyEvent(it.event)
+                // DS Forever (the int/1533 review, single screen mode): Android's CANCELLED up (a touch on the other screen moved the keys
+                // to the window there while the button was held) is handed to hold to cast as one - a kept press stays down for the game
+                // to its fill and casts the hold there (HoldRelease.cancelUp); any other press gets its up as before
+                val cancelUp = it.event.action == KeyEvent.ACTION_UP && it.event.isCanceled
+                // round 2 of the review: a REAL up (the player let go; Android hands it to this window even after it cancelled the
+                // down) first lets go a kept press that key made - its up came cancelled and it was still down for the game to its
+                // fill (HoldCast.realUp: the tap, as a release before the fill). Every press's source (this device, this key) is
+                // taken at its down edge while the handlers write it
+                val realUp = it.event.action == KeyEvent.ACTION_UP && !it.event.isCanceled && it.event.repeatCount == 0
+                if (realUp) com.jrees.wowcompanion.HoldCast.realUp(it.event.deviceId, it.event.keyCode)
+                com.jrees.wowcompanion.HoldCast.inputFrom(it.event.deviceId, it.event.keyCode)
+                if (cancelUp) com.jrees.wowcompanion.HoldCast.canceling(true)
+                try {
+                    if (assignedSlot > 0) {
+                        handled = winHandler.onKeyEvent(it.event)
+                    } else {
+                        winHandler.setCurrentController(it.event.deviceId)
+                        handled = physicalControllerHandler?.onKeyEvent(it.event) == true
+                        if (!handled) handled = PluviaApp.inputControlsView?.onKeyEvent(it.event) == true
+                        // Final fallback to WinHandler passthrough
+                        if (!handled) handled = winHandler.onKeyEvent(it.event)
+                    }
+                } finally {
+                    if (cancelUp) com.jrees.wowcompanion.HoldCast.canceling(false)
+                    com.jrees.wowcompanion.HoldCast.inputFrom(0, 0)
                 }
             }
             if (!handled && isKeyboard) {
@@ -1571,6 +1620,7 @@ fun XServerScreen(
         val isGamepad = ExternalController.isGameController(it.event?.device)
         // DS Forever fork 3c: a COPY of every pad motion (sticks, hat, triggers) to DS Forever's readers (nothing consumed)
         if (isGamepad) it.event?.let { e -> com.jrees.wowcompanion.PadFeed.motion(e) }
+        if (isGamepad) it.event?.let { e -> com.jrees.wowcompanion.PadAtGame.motion(e) }   // a stick move: the same proof (PadAtGame)
 
         if ((showElementEditor || keepPausedForEditor || showQuickMenu || isEditMode) && isGamepad) {
             // Let Compose consume any gamepad motion while menu is visible.
@@ -1579,20 +1629,36 @@ fun XServerScreen(
                 com.jrees.wowcompanion.SetupBridge.holdsGamePad(), it.event.getAxisValue(MotionEvent.AXIS_HAT_X), it.event.getAxisValue(MotionEvent.AXIS_HAT_Y))) {
             // the D-pad as the hat axis (the Thor), held back like the keys above while a pop-up of ours asks; its centring passes
             true
+        } else if (isGamepad && com.jrees.wowcompanion.LaunchLoad.holdsPad()) {
+            // DS FOREVER (the launch screen): sticks, hat and triggers stay ours until the game's first picture (the next motion after
+            // the hand-over gives the game the pad's state again)
+            true
         } else {
             var handled = false
             if (isGamepad && it.event != null) {
                 val winHandler = xServerView!!.getxServer().winHandler
                 ControllerManager.getInstance().noteGamepadActivity(it.event)
                 val assignedSlot = ControllerManager.getInstance().getSlotForDevice(it.event.deviceId)
-                if (assignedSlot > 0) {
-                    handled = winHandler.onGenericMotionEvent(it.event)
-                } else {
-                    winHandler.setCurrentController(it.event.deviceId)
-                    handled = physicalControllerHandler?.onGenericMotionEvent(it.event!!) == true
-                    if (!handled) handled = PluviaApp.inputControlsView?.onGenericMotionEvent(it.event) == true
-                    // Final fallback to WinHandler passthrough
-                    if (!handled) handled = winHandler.onGenericMotionEvent(it.event)
+                // DS Forever (the int/1533 review): a joystick's ACTION_CANCEL (the keys moved to the other screen while held: its hat is
+                // let go, ExternalController) is handed to hold to cast as a cancel, as a cancelled key's up above
+                val cancelPad = it.event.actionMasked == MotionEvent.ACTION_CANCEL
+                // round 2: a D-pad press made by this motion has the hat's direction as its source (its real up: ExternalController's
+                // first released reading after a cancel, HoldCast.hatUp)
+                com.jrees.wowcompanion.HoldCast.inputFrom(it.event.deviceId, com.jrees.wowcompanion.HoldCast.SRC_MOTION)
+                if (cancelPad) com.jrees.wowcompanion.HoldCast.canceling(true)
+                try {
+                    if (assignedSlot > 0) {
+                        handled = winHandler.onGenericMotionEvent(it.event)
+                    } else {
+                        winHandler.setCurrentController(it.event.deviceId)
+                        handled = physicalControllerHandler?.onGenericMotionEvent(it.event!!) == true
+                        if (!handled) handled = PluviaApp.inputControlsView?.onGenericMotionEvent(it.event) == true
+                        // Final fallback to WinHandler passthrough
+                        if (!handled) handled = winHandler.onGenericMotionEvent(it.event)
+                    }
+                } finally {
+                    if (cancelPad) com.jrees.wowcompanion.HoldCast.canceling(false)
+                    com.jrees.wowcompanion.HoldCast.inputFrom(0, 0)
                 }
             }
             if (PluviaApp.touchpadView?.hasPointerCapture() != true && !PluviaApp.isOverlayPaused) {
@@ -1636,6 +1702,24 @@ fun XServerScreen(
         PluviaApp.events.on<AndroidEvent.MotionEvent, Boolean>(onMotionEvent)
         PluviaApp.events.on<AndroidEvent.GuestProgramTerminated, Unit>(onGuestProgramTerminated)
         PluviaApp.events.on<AndroidEvent.ForceCloseApp, Unit>(onForceCloseApp)
+        // SLEEP (the user's ruling 2026-12-05, LidSleep): the lid closed = the game's window gives up Wine's foreground, so the game
+        // runs at its OWN background frame cap (no CVar written); the lid open gives it back. Our X server sends no FocusIn / FocusOut
+        // and the game runs inside Wine's virtual desktop (explorer /desktop=shell), where Wine decides the foreground itself, so the
+        // move is made INSIDE Wine: winhandler.exe's BRING_TO_FRONT puts the desktop's taskbar (explorer.exe's Shell_TrayWnd, the window
+        // the browser-login helper found holding the foreground) in front, and later the game's own window again. Only while
+        // winhandler.exe runs beside the game (it wraps every non-ARM64 start); else nothing is sent and the log says so
+        val sleepFocus: (Boolean) -> String = { on ->
+            val wh = xServerView?.getxServer()?.winHandler
+            val exe = container.executablePath.replace('\\', '/').substringAfterLast('/')
+            when {
+                wh == null -> "no WinHandler: the foreground left as it is"
+                !wh.isInitReceived -> "winhandler.exe is not running beside the game: the foreground left as it is"
+                on && exe.isEmpty() -> "no game executable known: the foreground left as it is"
+                on -> { wh.bringToFront(exe); "the foreground back to $exe" }
+                else -> { wh.bringToFront("explorer.exe"); "the foreground to the Wine desktop's taskbar (the game in the background)" }
+            }
+        }
+        com.jrees.wowcompanion.LauncherHooks.gameFocus = sleepFocus
 
         onDispose {
             PluviaApp.events.off<AndroidEvent.ActivityDestroyed, Unit>(onActivityDestroyed)
@@ -1643,6 +1727,7 @@ fun XServerScreen(
             PluviaApp.events.off<AndroidEvent.MotionEvent, Boolean>(onMotionEvent)
             PluviaApp.events.off<AndroidEvent.GuestProgramTerminated, Unit>(onGuestProgramTerminated)
             PluviaApp.events.off<AndroidEvent.ForceCloseApp, Unit>(onForceCloseApp)
+            if (com.jrees.wowcompanion.LauncherHooks.gameFocus === sleepFocus) com.jrees.wowcompanion.LauncherHooks.gameFocus = null
             com.jrees.wowcompanion.SetupBridge.gameKeyboard = null
         }
     }
@@ -1683,6 +1768,8 @@ fun XServerScreen(
                     Lifecycle.Event.ON_RESUME -> {
                         Timber.d("Synchronizing XServerView renderer for lifecycle event: $event")
                         syncRendererToCurrentLifecycleState()
+                        // DS Forever, hold to cast round 1533: away from the game screen nothing fires early; back, a forced button that reads up is let go
+                        if (event == Lifecycle.Event.ON_PAUSE) com.jrees.wowcompanion.HoldCast.focusLost() else com.jrees.wowcompanion.HoldCast.focusBack()
                         if (event == Lifecycle.Event.ON_RESUME) {
                             xServerView?.getxServer()?.winHandler?.reassertPrimaryController()
                         }
@@ -1886,7 +1973,11 @@ fun XServerScreen(
             val xServerViewInstance: XServerRendererView = if (useGLRenderer) {
                 XServerViewGL(context, xServerToUse)
             } else {
-                XServerView(context, xServerToUse, container.displayRenderer)
+                XServerView(context, xServerToUse, container.displayRenderer).apply {
+                    // PR 615: the surface at the X screen's size unless the quick menu's saved pick scales (SurfaceFit), decided before
+                    // the surface exists; the quick menu's every apply decides it again
+                    fitSurfaceToScreen(app.gamenative.ui.util.SurfaceFit.fixed(loadScreenEffectsConfig(container).scalingMode))
+                }
             }
             val xServerView = xServerViewInstance.apply {
                 xServerView = this
@@ -2281,6 +2372,9 @@ fun XServerScreen(
                                 )
                             }
 
+                            // Sound path (DS Forever 2026-12-05, GameNative PR 2476): Direct = GNAudio's plugin into the image (a failed
+                            // install starts Standard instead), any other driver = the plugin out of the image; before the registry write
+                            applySoundPath(context, xServerState)
                             changeWineAudioDriver(xServerState.value.audioDriver, container, ImageFs.find(context))
                             setImagefsContainerVariant(context, container)
                             if (isExiting.get()) return@submit
@@ -3843,7 +3937,11 @@ private fun setupXEnvironment(
         Timber.w("Microphone enabled for this container: DS Forever keeps the game's microphone off (voice to text only)")
     }
 
-    if (xServerState.value.audioDriver == "alsa") {
+    if (xServerState.value.audioDriver == Container.AUDIO_DRIVER_GNAUDIO) {
+        // Sound path: Direct (GameNative PR 2476): winealsa -> libasound -> GNAudio's plugin -> AAudio, inside the game's process. No
+        // PulseAudio daemon and no ALSA server component: nothing to start (SoundPath.startsDaemon), so no daemon CPU
+        for ((k, v) in com.jrees.wowcompanion.SoundPath.directEnv(imageFs.getRootDir().getPath())) envVars.put(k, v)
+    } else if (xServerState.value.audioDriver == "alsa") {
         envVars.put("ANDROID_ALSA_SERVER", imageFs.getRootDir().getPath() + UnixSocketConfig.ALSA_SERVER_PATH)
         envVars.put("ANDROID_ASERVER_USE_SHM", "true")
         val options = ALSAClient.Options.fromKeyValueSet(null)
@@ -3897,6 +3995,8 @@ private fun setupXEnvironment(
     val gameTerminationCallback = Callback<Int> { status ->
         // browser login: record the status for this launch before error handling or screen cleanup cancels sign-in
         browserLogin?.onExit?.invoke(status)
+        // keep crash logs (2026-12-02): the exit code, run time and who closed it into Logs/LastSession/exit.txt (before GameLife.ended)
+        runCatching { app.gamenative.GameLogs.ended(status, com.jrees.wowcompanion.GameLife.closer) }
         com.jrees.wowcompanion.GameLife.ended(status)          // issue #12: how the game ended, in DS Forever's own log
         if (status != 0) {
             Timber.e("Guest program terminated with status: $status")
@@ -3931,6 +4031,12 @@ private fun setupXEnvironment(
     Timber.i("Env Vars (Final Guest): ${EnvVarRedaction.redact(envVars)}")   // Log the actual env vars being passed
     Timber.i("Guest Executable: ${guestProgramLauncherComponent.guestExecutable}") // Log the command
     Timber.i("---------------------------")
+
+    // keep crash logs (the user, 2026-12-02: "I landed in stormwind and crashed on my thor"): the game truncates its Logs/ when it
+    // starts, so the previous session's logs go to Logs/LastSession first. This is the Wine setup thread, before the exe runs; a
+    // failure is logged and never stops the launch
+    runCatching { app.gamenative.GameLogs.beforeLaunch(guestProgramLauncherComponent.workingDir) }
+        .onFailure { Timber.w(it, "game logs: last session not kept") }
 
     try {
         environment.startEnvironmentComponents()
@@ -5001,18 +5107,41 @@ private fun changeWineAudioDriver(audioDriver: String, container: Container, ima
         val rootDir = imageFs.rootDir
         val userRegFile = File(rootDir, ImageFs.WINEPREFIX + "/user.reg")
         WineRegistryEditor(userRegFile).use { registryEditor ->
-            if (audioDriver == "alsa") {
-                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "alsa")
-            } else if (audioDriver == "pulseaudio") {
-                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "pulse")
-            } else if (audioDriver == "disabled") {
-                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "")
+            // alsa and gnaudio (Sound path: Direct) -> "alsa", pulseaudio -> "pulse", disabled -> "" (SoundPath.wineDriver)
+            com.jrees.wowcompanion.SoundPath.wineDriver(audioDriver)?.let {
+                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", it)
             }
         }
         container.putExtra("audioDriver", audioDriver)
         container.saveData()
     }
 }
+/**
+ * SOUND PATH (DS Forever 2026-12-05, Settings > Performance > Memory; com.jrees.wowcompanion.SoundPath): the container's driver says
+ * which path this start takes. Direct ("gnaudio"): GNAudio's two files into the image; if that fails, this start runs Standard
+ * ("pulseaudio") instead, so the game never starts silent. Every other driver: the two files out of the image (Standard stays exactly
+ * as before). The path used is logged (mem.log, the lab) and kept for Settings' restart hint and the problem report.
+ */
+private fun applySoundPath(context: Context, xServerState: MutableState<XServerState>) {
+    val SP = com.jrees.wowcompanion.SoundPath
+    val driver = xServerState.value.audioDriver
+    val chosen = SP.ofDriver(driver)
+    val used = if (driver == Container.AUDIO_DRIVER_GNAUDIO) {
+        val ok = GnAudio.install(context)
+        SP.effective(com.jrees.wowcompanion.SoundPath.Choice.DIRECT, ok).also { u ->
+            if (u.driver != driver) xServerState.value = xServerState.value.copy(audioDriver = u.driver)
+        }
+    } else {
+        GnAudio.uninstall(context)
+        chosen
+    }
+    if (chosen == null || used == null) return
+    SP.markLaunched(used)
+    val line = SP.startLine(chosen, used)
+    Timber.i("Container audio: %s", line)
+    runCatching { com.jrees.wowcompanion.MemWatch.note("launch: $line") }
+}
+
 private fun setImagefsContainerVariant(context: Context, container: Container) {
     val imageFs = ImageFs.find(context)
     val containerVariant = container.containerVariant

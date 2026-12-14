@@ -885,7 +885,8 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     /** #153, for the renderer library the app ships: a shader or on/off push holds the native renderer's own lock while it waits
      * for the GPU and builds shaders, and that library's render-list call waits on the same lock while it blocks Android's memory
      * cleanup (the whole app then stops). So no render list goes in while such a push runs; the newest one goes in right after
-     * (that renderer draws nothing during the push anyway). This is a Java mitigation, not a repair of the prebuilt native locks.
+     * (that renderer draws nothing during the push anyway; a rebuilt one builds outside its locks, so there a window-list change
+     * waits for the build at most). This is a Java mitigation, not a repair of the prebuilt native locks.
      * Called holding {@link #frameGenLock} only. */
     private void slowFrameGenPush(Runnable push) {
         // taking lock also waits out a render-list call that is already inside the native renderer
@@ -899,7 +900,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         }
     }
 
-    /** #153: called holding {@link #frameGenLock} only, never {@link #lock}; values the renderer already has are skipped. */
+    /** #153: called holding {@link #frameGenLock} only, never {@link #lock} (see there); values the renderer already has are skipped. */
     private void applyFrameGenerationSettings() {
         final long handle = nativeHandle;
         if (handle == 0) return;

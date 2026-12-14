@@ -26,6 +26,14 @@ class StartView(context: Context) : View(context) {
         set(v) { if (field != v) { field = v; invalidate() } }
 
     /**
+     * ONE TERSE LINE UNDER THE LINE, in the same panel (the user, 2026-11-24: advise Blizzard's page after other sign-in errors;
+     * BrowserLogin.startHint): "Try Battle.net sign-in: Blizzard's page (Menu)" under the error, or the Menu's Restart game while the
+     * running game signed in the other way. Words only: no button. null = the line alone. Never with the add-ons' card.
+     */
+    var hint: String? = null
+        set(v) { if (field != v) { field = v; invalidate() } }
+
+    /**
      * OUR OWN BATTLE.NET SIGN-IN (LATER 29; the user, 2026-10-05: "I want the Bnet login to basically show the first time and then after
      * the details are entered, then I want it to have a notmal login button and then like a gear to the left of it which just reopens
      * the login prompts"). Only while the game's login screen is up: FIRST = no saved login, one "Battle.net login" button; SAVED =
@@ -78,6 +86,29 @@ class StartView(context: Context) : View(context) {
     /** BROWSER's one button pressed (touch only) */
     var onBrowserLogin: (() -> Unit)? = null
 
+    /**
+     * SINGLE SCREEN MODE'S STRIP (SingleLook row 2b; the review 2026-11-25): with the game screen up the page is only its row over the
+     * game - no loading scene behind it (the game's login screen and character select show), no redraw loop. AT THE TOP (the user's
+     * ruling 2026-11-25, verbatim: "Top of the screen (Recommended): Keeps character select's Enter World and the bottom of the login
+     * screen free for touch."): the row from the strip's top down - the line's row (Menu | line | Keyboard) at SingleNpc.START_TOP, the
+     * sign-in row (or the add-ons' How) under it, the region line under those. False = the page as always, its row at the foot (two
+     * screens: never set)
+     */
+    var bare = false
+        set(v) { if (field != v) { field = v; bareNeedLast = -1; invalidate() } }
+
+    /** the bare row's height for what it shows now (SingleNpc.startNeed): the strip window's height */
+    fun bareNeed(): Int = SingleNpc.startNeed(second = login != Login.NONE || howShown(), region = region != null)
+    /** the bare row's height changed (a sign-in row, the add-ons' How or the region line came or went): the host places the strip again */
+    var onBareNeed: (() -> Unit)? = null
+    private var bareNeedLast = -1
+
+    /** the add-ons' card's How in the sign-in row's place (never with the row: the line is a plain waiting one then) */
+    private fun howShown(): Boolean {
+        val card = addons?.takeIf { addonsShown } ?: return false
+        return login == Login.NONE && ReportNotice.HOW in card.buttons
+    }
+
     private val area = RectF()
     private val hits = ArrayList<Pair<RectF, Int>>()
     private var pressed = -1
@@ -87,10 +118,18 @@ class StartView(context: Context) : View(context) {
         // THE LOADING REVEAL (the user, 2026-10-28): the scene behind both screens replaces the game's still scene and the small swirl.
         // Every 33 ms, NOT every vsync: on a software GPU (the emulator, ~1 s a frame) a per-vsync redraw starved the main thread and,
         // with a document backlog decoding icons, hung the app (Map's ANR on integ-b40 + mapset; UI Art's measure). 30 fps is plenty
-        LoadingScene.draw(c, area, top = false)
-        postInvalidateDelayed(FRAME_MS)
+        if (!bare) {
+            LoadingScene.draw(c, area, top = false)
+            redrawIn(FRAME_MS)
+        } else {
+            // the strip fits the row: a change of what it shows asks the host for the new height (posted: no window change mid-draw)
+            val need = bareNeed()
+            if (need != bareNeedLast) { bareNeedLast = need; post { if (bare) onBareNeed?.invoke() } }
+        }
         drawRow(c)
-        if (menuOpen) {
+        // the Menu needs the whole page: the host takes the strip back at once (SingleLook: the Menu open is no waiting row), so the bare
+        // strip never draws it squeezed into the row's height
+        if (menuOpen && !bare) {
             val top = height - ROW_DOWN - BUTTON_H
             val left = (width - StartMenu.WIDTH) / 2f
             StartMenu.draw(c, RectF(left, GAP, left + StartMenu.WIDTH, top - GAP), pressed, hits, RectF(SIDE_M, top, SIDE_M + SIDE_W, top + BUTTON_H), game = true)
@@ -105,13 +144,17 @@ class StartView(context: Context) : View(context) {
         val row = login != Login.NONE
         hits.clear()
         // the line in one metal panel, framed by Report and the PC's keyboard (the user, 2026-10-30: "framed between the two buttons in
-        // like a fancy looking one part panel"); the keyboard only while a game or stream can take it
-        val sideTop = height - ROW_DOWN - BUTTON_H
+        // like a fancy looking one part panel"); the keyboard only while a game or stream can take it. Bare (single screen mode, the
+        // user's ruling "Top of the screen"): this row at the strip's top, the sign-in row under it, the region line under those
+        val sideTop = if (bare) SingleNpc.START_TOP.toFloat() else height - ROW_DOWN - BUTTON_H
         val panel = RectF(SIDE_M + SIDE_W + GAP, sideTop, width - SIDE_M - SIDE_W - GAP, sideTop + BUTTON_H)
         UiKit.module(c, panel)
         val card = addons?.takeIf { addonsShown }
-        if (card != null) drawCard(c, panel, card) else {
-            val words = UiKit.bodyPaint(LINE_SIZE)
+        val under = hint
+        if (card != null) drawCard(c, panel, card)
+        else if (under != null) drawHint(c, panel, under)
+        else {
+            val words = UiKit.bodyPaint(if (bare) SingleType.TITLE else LINE_SIZE)     // the tidy pass: single mode's title size
             while (words.measureText(line) > panel.width() - LINE_PAD * 2 && words.textSize > LINE_MIN) words.textSize -= 1f
             UiKit.outlined(c, line, cx, panel.centerY() - (words.ascent() + words.descent()) / 2f, words.textSize, Theme.text)
         }
@@ -123,16 +166,19 @@ class StartView(context: Context) : View(context) {
             UiKit.button(c, keys, "Keyboard", if (pressed == CURSOR_KEYS) UiKit.Button.DOWN else UiKit.Button.UP)
             hits += keys to CURSOR_KEYS
         }
-        val top = sideTop - GAP - BUTTON_H
+        val top = if (bare) sideTop + BUTTON_H + GAP else sideTop - GAP - BUTTON_H
         // the add-ons' card's one action, touch only, where the sign-in row would be (never with the row: the line is a plain waiting one then)
         val how = !row && card != null && ReportNotice.HOW in card.buttons
-        // the region line just over the panel, or over the sign-in row / the card's How (its words translated where they are drawn: UiKit.outlined)
+        // the region line just over the panel, or over the sign-in row / the card's How (its words translated where they are drawn: UiKit.outlined);
+        // bare: just under the panel, or under the sign-in row / the How
         region?.let { n ->
             val text = n.line { Tr.t(it) }
-            var size = REGION_SIZE
+            var size = if (bare) SingleType.BODY else REGION_SIZE
             val p = UiKit.bodyPaint(size)
             while (p.measureText(Tr.t(text)) > width - SIDE_M * 2 && size > LINE_MIN) { size -= 1f; p.textSize = size }
-            UiKit.outlined(c, text, cx, (if (row || how) top else sideTop) - REGION_GAP - size / 2f, size, Theme.gold)
+            val cy = if (bare) (if (row || how) top else sideTop) + BUTTON_H + REGION_GAP + size / 2f
+                else (if (row || how) top else sideTop) - REGION_GAP - size / 2f
+            UiKit.outlined(c, text, cx, cy, size, Theme.gold)
         }
         if (!row) {
             if (how) {
@@ -170,6 +216,20 @@ class StartView(context: Context) : View(context) {
         else UiKit.button(c, go, "Login", GLYPH_A, if (pressed == CURSOR_LOGIN) UiKit.Button.DOWN else UiKit.Button.UP)
         hits += gear to CURSOR_GEAR
         hits += go to CURSOR_LOGIN
+    }
+
+    /** the line and [hint] under it in the line's panel, each translated and shrunk to fit on one line (the hint in gold) */
+    private fun drawHint(c: Canvas, panel: RectF, under: String) {
+        val w = panel.width() - LINE_PAD * 2
+        val top = Tr.t(line); val low = Tr.t(under)
+        val tp = UiKit.bodyPaint(HINT_LINE)
+        while (tp.measureText(top) > w && tp.textSize > CARD_MIN) tp.textSize -= 1f
+        val hp = UiKit.bodyPaint(HINT_SIZE)
+        while (hp.measureText(low) > w && hp.textSize > CARD_MIN) hp.textSize -= 1f
+        val th = tp.textSize * 1.2f; val hh = hp.textSize * 1.2f
+        val y = panel.centerY() - (th + hh) / 2f
+        UiKit.outlined(c, top, panel.centerX(), y + th / 2f, tp.textSize, Theme.text)
+        UiKit.outlined(c, low, panel.centerX(), y + th + hh / 2f, hp.textSize, Theme.gold)
     }
 
     /**
@@ -254,6 +314,9 @@ class StartView(context: Context) : View(context) {
         const val CARD_TEXT = 24f
         const val CARD_MIN = 18f
         const val CARD_LINES = 3
+        /** the line and the hint under it ([hint]): their sizes (each shrinks to CARD_MIN at the least) */
+        const val HINT_LINE = 30f
+        const val HINT_SIZE = 26f
         const val HOW_W = 260f
         /** Report and Keyboard, in the row's line at the screen's two ends */
         const val SIDE_M = 40f

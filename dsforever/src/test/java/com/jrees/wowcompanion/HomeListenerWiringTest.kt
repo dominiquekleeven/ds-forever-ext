@@ -19,7 +19,7 @@ class HomeListenerWiringTest {
         assertEquals(setOf("HomeSettings", "HomeLayoutStore", "RadialMeta", "DiagLog"), all.map { it.groupValues[1] }.toSet())
         // Ext has its own listener set, not upstream's top-castbar/swing additions.
         assertEquals("every registration is weak, without pinning upstream's count", all.size, weak.size)
-        assertTrue(host.contains("HomeLayoutStore.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.mirrorCheck(it); h.topCheck(it) } } })"))
+        assertTrue(host.contains("HomeLayoutStore.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.mirrorCheck(it); h.topCheck(it); h.castCheck(it); h.swingCheck(it); h.appWingsCheck(it) } } }))"))
         assertTrue(host.contains("h.pauseOverTell(h.lastPadMap, \"the setting\")"))
         assertTrue(host.contains("if (!h.shell.hostGone()) h.petBTell(\"the setting\")"))
     }

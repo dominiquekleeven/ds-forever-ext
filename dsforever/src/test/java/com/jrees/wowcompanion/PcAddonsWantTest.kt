@@ -42,12 +42,26 @@ class PcAddonsWantTest {
         assertEquals(ThirdPartyAddons.QUESTIE.core.tag, questie.getString("tag"))
         assertEquals("", questie.getString("url"))                          // a GitHub package goes by its tag, never a URL
         assertTrue(questie.getBoolean("want"))
+        // Manners from its own GitHub releases since 2026-11-27 (PR 628; Desktop's known source moved with it); QuestTrail still CurseForge's CDN
         val manners = rows.first { it.getString("id") == "manners" }
-        assertTrue(manners.getString("url").startsWith("https://mediafilez.forgecdn.net/files/"))
+        assertEquals("", manners.getString("url"))
+        assertEquals(ThirdPartyAddons.MANNERS.core.tag, manners.getString("tag"))
         assertFalse(manners.getBoolean("want"))
-        // Spoken's core and its three packs, each its own row
-        assertEquals(4, rows.count { it.getString("id") == "spoken" })
-        assertEquals(setOf("core", "quests", "zones", "books"), rows.filter { it.getString("id") == "spoken" }.map { it.getString("key") }.toSet())
+        // Forever Loot Sparkles (2026-11-30): its pin goes to the PC as Manners' does, from its GitHub release, off until its Install
+        val sparkles = rows.first { it.getString("id") == "foreverlootsparkles" }
+        assertEquals("", sparkles.getString("url"))
+        assertEquals("v2.2.0", sparkles.getString("tag"))
+        assertEquals("ForeverLootSparkles-v2.2.0-forever.zip", sparkles.getString("asset"))
+        assertEquals(ThirdPartyAddons.SPARKLES.core.sha256, sparkles.getString("sha256"))
+        assertEquals("GPL-3.0-or-later", sparkles.getString("license"))
+        assertFalse(sparkles.getBoolean("want"))
+        // Forever Smart Graphics (2026-12-01): a test-only add-on, never sent to the PC (Desktop knows no source for it)
+        assertTrue(rows.none { it.getString("id") == ThirdPartyAddons.SMART_GRAPHICS.id })
+        val questtrail = rows.first { it.getString("id") == "questtrail" }
+        assertTrue(questtrail.getString("url").startsWith("https://mediafilez.forgecdn.net/files/"))
+        // Spoken's core and its four packs, each its own row
+        assertEquals(5, rows.count { it.getString("id") == "spoken" })
+        assertEquals(setOf("core", "quests", "places", "readables", "bosses"), rows.filter { it.getString("id") == "spoken" }.map { it.getString("key") }.toSet())
     }
 
     @Test fun onAnywhereIsOnOffEverywhereIsOff() {

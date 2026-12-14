@@ -87,13 +87,36 @@ fun WoWForeverScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val gpu = remember { GpuProfile.detect(context) }
+    val gpu = remember {
+        GpuProfile.detect(context).also { p ->
+            // 2026-11-23 (the opt-in test driver): Settings offers the test drivers only on the profiles that take them (the Adreno 740 /
+            // 650 Thors: the recommended driver is DEFAULT_DRIVER) and only those whose zip this APK carries
+            com.jrees.wowcompanion.GraphicsDriver.profileTakesTests = p.driver == DEFAULT_DRIVER || p.generic
+            // the generic Adreno 7xx profile (the owner, 2026-12-01: the Retroid Pocket Duo runs "not great"): the test driver as an
+            // opt-in experiment with its warning, a 540p Render size step, the one-time 30 fps default and the perf lines. Every
+            // other profile (every Thor) sets all four false: exactly as before
+            com.jrees.wowcompanion.GraphicsDriver.profileGeneric = p.generic
+            // 2026-12-02 (DD-Turnip, an Adreno 7xx driver): offered only where the renderer names an Adreno 7xx
+            com.jrees.wowcompanion.GraphicsDriver.profileA7xx = p.adreno7xx
+            com.jrees.wowcompanion.RenderSize.lowStep = p.generic
+            com.jrees.wowcompanion.FrameGen.genericProfile = p.generic
+            com.jrees.wowcompanion.PerfDiag.enabled = p.generic
+            com.jrees.wowcompanion.GraphicsDriver.assets =
+                runCatching { context.assets.list("bundled_components")?.toSet() }.getOrNull().orEmpty()
+            // 1561 (the owner, 2026-12-02: "Default on the Duo now", after walking into Stormwind on DD-Turnip): the Duo's default
+            // driver is DD-Turnip in test builds; a pick always wins; every other device and every release build: unchanged
+            com.jrees.wowcompanion.GraphicsDriver.duoDefault = com.jrees.wowcompanion.GraphicsDriver.duoDefaultOn(p.generic, p.adreno7xx,
+                com.jrees.wowcompanion.GameVideoMemory.isDuo("${Build.MANUFACTURER} ${Build.MODEL}"),
+                runCatching { com.jrees.wowcompanion.ThirdPartyAddons.testBuild() }.getOrDefault(false),
+                com.jrees.wowcompanion.GraphicsDriver.assets)
+        }
+    }
     // the problem report's GPU / driver line (StartupDiag): the profile picked, the GPU as the driver names it, the container's versions
     LaunchedEffect(gpu) {
         val renderer = withContext(Dispatchers.IO) {
             runCatching { "${com.winlator.core.GPUInformation.getRenderer(context)} (${com.winlator.core.GPUInformation.getVersion(context)})" }.getOrDefault("?")
         }
-        com.jrees.wowcompanion.LauncherHooks.gpuLine = "${gpu.edition}: driver ${gpu.driver}, TU_DEBUG ${gpu.tuDebug}, screen ${gpu.screenSize}; " +
+        com.jrees.wowcompanion.LauncherHooks.gpuLine = "${gpu.edition}: recommended driver ${gpu.driver}, TU_DEBUG ${gpu.tuDebug}, screen ${gpu.screenSize}; " +
             "GPU $renderer; DXVK $DXVK_VERSION, Wine $PROTON_VERSION"
     }
 
@@ -151,10 +174,31 @@ fun WoWForeverScreen(
     var dependencies by remember { mutableStateOf<String?>(null) }
     /** #556: the background dependency step is running (its steps' lines may update [dependencies] until its result lands) */
     var depsRunning by remember { mutableStateOf(false) }
+    /**
+     * 1545 (the user: "Why does the screen show addons complete while downloading addons? It should show a progress bar there"): a
+     * third-party add-on still on its way (ThirdPartyAddons.getting: the worker's real bytes), for the Add-ons row; null = all in.
+     * Read off the main thread at each change the worker says (every 8 MB of a download), and after each step of ours that moves one
+     */
+    var addonsGet by remember { mutableStateOf<com.jrees.wowcompanion.SetupFlow.AddonsGet?>(null) }
+    DisposableEffect(Unit) {
+        val off = com.jrees.wowcompanion.ThirdPartyAddons.onChange {
+            val g = runCatching { com.jrees.wowcompanion.ThirdPartyAddons.getting() }.getOrNull()
+            scope.launch(Dispatchers.Main) { addonsGet = g }
+        }
+        onDispose { off() }
+    }
     var versionStatus by remember { mutableStateOf<WowClientDownloader.VersionCheckResult?>(null) }
     var isCheckingVersion by remember { mutableStateOf(false) }
+    // Tarnn's fork d1bbfb04: the last check for a game update could not be made (no answer, or one the app cannot read). Said on the
+    // start screen (SetupFlow: Update check failed, Try again / Play anyway), never taken for "up to date"
+    var versionCheckFailed by remember { mutableStateOf(false) }
     var isUpdating by remember { mutableStateOf(false) }
     var installStartedAt by remember { mutableStateOf(0L) }
+    // 2026-11-24: the indoor maps build on this screen now; never while the game's own files are written (its update, an install, Repair)
+    DisposableEffect(Unit) {
+        com.jrees.wowcompanion.LauncherHooks.filesBusy = { isUpdating || isRepairing || installStartedAt != 0L }
+        onDispose { com.jrees.wowcompanion.LauncherHooks.filesBusy = { false } }
+    }
     var artStartedAt by remember { mutableStateOf(0L) }
     /** Update was pressed while an art step or a launch ran: it starts by itself when they end (SetupFlow.updateGate) */
     var updateQueued by remember { mutableStateOf(false) }
@@ -246,10 +290,16 @@ fun WoWForeverScreen(
     suspend fun fetchVersionStatus() {
         switchFn?.invoke()
         isCheckingVersion = true
+        versionCheckFailed = false
         // the region the player picked decides the build checked (the user, 2026-11-11: regions fix), else the install's own
         val region = com.jrees.wowcompanion.GameRegion.chosen(context)
         versionStatus = withContext(Dispatchers.IO) { WowClientDownloader.checkVersion(File(gamePath), region) }
         isCheckingVersion = false
+        versionCheckFailed = versionStatus == null && File(gamePath, BUILD_INFO).exists()
+        if (versionCheckFailed) {
+            android.util.Log.i("WCSETUP", "update check: failed (no usable answer from the patch server); said on the start screen")
+            com.jrees.wowcompanion.SetupBridge.log?.invoke("update check: failed")
+        }
         // the switched-to region is this install's build already: nothing downloads, nothing to stop
         if (versionStatus?.isOutdated == false && !isUpdating) { regionSwitch = null; com.jrees.wowcompanion.GameRegion.settle(context) }
     }
@@ -339,6 +389,8 @@ fun WoWForeverScreen(
         // art before Play (PlayGate.artMayOpen), or Play would sit at "Preparing your game art..."
         com.jrees.wowcompanion.LauncherHooks.endLaunchWindow()
         isLaunching = true
+        // 2026-11-24 (the indoor maps build on this screen while the player waits): Play stops them at once, before its wait for the art
+        com.jrees.wowcompanion.LauncherHooks.playPressed()
         errorMessage = null
         statusText = "Preparing components..."
 
@@ -353,6 +405,7 @@ fun WoWForeverScreen(
                     errorMessage = artStatusText ?: "Game art is required before Play"
                     statusText = "Game art is not ready"
                     isLaunching = false
+                    com.jrees.wowcompanion.LauncherHooks.playStopped("game art not ready")
                     PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
                     return@launch
                 }
@@ -381,6 +434,8 @@ fun WoWForeverScreen(
                     // #361: the game never starts beside open game files (a step lets go within one file; a stuck one is logged)
                     step("Pausing the game art...")
                     com.jrees.wowcompanion.ArtHarvest.letGoForPlay()
+                    // 2026-11-24: the indoor maps were asked at the press; the launch waits at most a second for their game files to close
+                    com.jrees.wowcompanion.IndoorSchedulerStep.letGoForPlay()
                 }
                 com.jrees.wowcompanion.LauncherHooks.launchEvent("preparing the container (${gpu.label}, by $by)")
                 val containerId = withContext(Dispatchers.IO) {
@@ -396,12 +451,14 @@ fun WoWForeverScreen(
                 throw e
             } catch (_: StorageAccessDeniedException) {
                 com.jrees.wowcompanion.LauncherHooks.launchEvent("launch stopped: storage access denied")
+                com.jrees.wowcompanion.LauncherHooks.playStopped("storage access denied")
                 isLaunching = false
                 statusText = READY_STATUS
                 denyStorageAccess()
             } catch (e: Exception) {
                 refused("launch failed: ${e.message}")
                 com.jrees.wowcompanion.LauncherHooks.launchEvent("launch failed: ${e.javaClass.simpleName}: ${e.message}")
+                com.jrees.wowcompanion.LauncherHooks.playStopped("launch failed")
                 Timber.e(e, "Error launching WoW Forever")
                 errorMessage = e.message ?: "Launch failed"
                 statusText = "Launch failed"
@@ -676,6 +733,11 @@ fun WoWForeverScreen(
         }
     }
 
+    // 1545: the Add-ons row again after the background step (its init starts the downloads; a package it moved in is in) and a launch
+    LaunchedEffect(dependencies, depsRunning, isLaunching) {
+        addonsGet = withContext(Dispatchers.IO) { runCatching { com.jrees.wowcompanion.ThirdPartyAddons.getting() }.getOrNull() }
+    }
+
     /** the setup's own log line (WCSETUP), also to the report's log when it is attached */
     fun setupLog(msg: String) {
         android.util.Log.i("WCSETUP", msg)
@@ -762,6 +824,7 @@ fun WoWForeverScreen(
             } catch (e: Exception) {
                 Timber.e(e, "Error installing game")
                 installStartedAt = 0L
+                // issue 150: the patch check's reason and its tries in the log too (the player's line says what failed in plain words)
                 setupLog("install: failed: ${e.message}" + ((e as? WowClientDownloader.PatchServerException)?.let { "; ${it.detail}" } ?: ""))
                 if (e.isPermissionDenied()) denyStorageAccess()
                 errorMessage = "Install failed: ${e.message}"
@@ -923,7 +986,8 @@ fun WoWForeverScreen(
         val picked = com.jrees.wowcompanion.StartMode.showsLocal(route) && com.jrees.wowcompanion.ModeBridge.takePickedLocal()
         if ((launchOnLocal || picked) && com.jrees.wowcompanion.StartMode.showsLocal(route)) {
             launchOnLocal = false
-            if (versionStatus?.isOutdated != true) launchGame()
+            // a failed update check holds the launch at its prompt (Play anyway launches), never a silent start a build behind
+            if (versionStatus?.isOutdated != true && !versionCheckFailed) launchGame()
         }
     }
 
@@ -951,7 +1015,8 @@ fun WoWForeverScreen(
                 withTimeoutOrNull(APP_CHECK_WAIT_MS) { appJob.join() }
                 Timber.i("WoWForeverScreen LaunchedEffect: isOutdated=${versionStatus?.isOutdated}")
                 WoWLauncherState.shouldAutoLaunch = false
-                if (versionStatus?.isOutdated == true) {
+                if (versionStatus?.isOutdated == true || versionCheckFailed) {
+                    // out of date: it updates by itself; the check failed: Update check failed, Try again / Play anyway
                     PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
                 } else if (!com.jrees.wowcompanion.StartMode.showsLocal(com.jrees.wowcompanion.ModeBridge.route)) {
                     // the start-up chooser's route (2026-10-28: the checks run before the choice): the launch waits for Local's pick
@@ -1007,9 +1072,12 @@ fun WoWForeverScreen(
         addonsInstalled = addonsInstalled,
         addonsProblem = addonsProblem,
         dependencies = dependencies,
+        addonsGet = addonsGet,
         indoor = interiors.label.substringAfter(": "),
+        indoorDone = interiors.done,
         client = versionStatus?.let { if (it.isOutdated) "${it.localVersion} (${it.remoteVersion} needed)" else "${it.localVersion} (up to date)" },
         gameOutdated = versionStatus?.takeIf { it.isOutdated }?.remoteVersion,
+        updateCheckFailed = versionCheckFailed && !isCheckingVersion,
         appUpdate = appUpdate?.takeIf { !appUpdateLater }?.let { "v${it.version}" },
         appLine = AppUpdater.line(appCheck),
         // the background all-icons step (Track C, test23): ready when its stamp says so, else its count while it runs
@@ -1049,6 +1117,7 @@ fun WoWForeverScreen(
             com.jrees.wowcompanion.SetupFlow.Action.REPAIR_GAME -> performRepair()
             com.jrees.wowcompanion.SetupFlow.Action.REPAIR_OK -> repairNote = null
             com.jrees.wowcompanion.SetupFlow.Action.UPDATE_GAME -> performUpdate()
+            com.jrees.wowcompanion.SetupFlow.Action.CHECK_UPDATE_AGAIN -> checkVersionStatus()
             com.jrees.wowcompanion.SetupFlow.Action.STOP_UPDATE -> when (com.jrees.wowcompanion.SetupFlow.stopRoute(regionSwitch != null, isUpdating, updateQueued, stopping)) {
                 // queued, nothing running: stopped at once (the queue never starts it afterwards)
                 com.jrees.wowcompanion.SetupFlow.StopRoute.NOW -> { setupLog("update: stop pressed (queued)"); stopBeforeDownload() }
@@ -1238,10 +1307,18 @@ private fun Throwable.isPermissionDenied() =
 
 private const val DEFAULT_DRIVER = "Turnip-WoW-scheduler-test"
 private const val ADRENO_8XX_DRIVER = "Turnip-V32-RP6sched"
+/** the Wrapper's word for the phone's own Vulkan driver (DefaultVersion.WRAPPER): XServerScreen then skips adrenotools */
+private const val SYSTEM_DRIVER = "System"
+/** the generic Adreno 7xx profile's label (GpuProfile.generic) */
+private const val GENERIC_LABEL = "Adreno 7xx"
 private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
 private const val DXVK_VERSION = "2.4.1-wow-aarch64-test"
 
-private data class GpuProfile(val driver: String, val tuDebug: String, val screenSize: String, val label: String, val edition: String) {
+private data class GpuProfile(val driver: String, val tuDebug: String, val screenSize: String, val label: String, val edition: String,
+                              val adreno7xx: Boolean = false) {
+    /** the generic Adreno 7xx profile (its label: a test driver's copy keeps it) */
+    val generic: Boolean get() = label == GENERIC_LABEL
+
     companion object {
         /**
          * THE PANEL'S SHAPE WINS (PR #256, KillgoreAlpha, measured on a Retroid Pocket Nova: "refused: display 1280x960 does not
@@ -1261,20 +1338,36 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
          */
         fun detect(context: Context): GpuProfile =
             profileFor(context).let { p ->
-                val panel = runCatching { PluviaApp.getDefaultScreenSize() }.getOrNull()
+                val panel = containerPanel(context)
                 val fit = PanelFit.fit(p.screenSize, panel)
                 if (fit != p.screenSize) Timber.i("Container screen size %s does not fit the panel: using %s", p.screenSize, fit)
                 p.copy(screenSize = fit)
             }
 
-        private fun profileFor(context: Context) = if (isAdreno8xxDevice(context)) {
-            GpuProfile(ADRENO_8XX_DRIVER, "noconform,sysmem", "1280x720", "Adreno 8xx", "Snapdragon 8 Elite / Adreno 8xx")
-        } else if (isThorLite(context)) {
-            // 1.0.17 (the user: "there are 4 different versions of the ayn thor"; pick "Add a Lite profile now"): the Thor Lite's
-            // Snapdragon 865 / Adreno 650 got the Adreno 740's 1080p. Turnip drives the a6xx family; 720p, conservative. UNTESTED on a Lite
-            GpuProfile(DEFAULT_DRIVER, "noconform", "1280x720", "Adreno 650", "Thor Lite: Snapdragon 865 / Adreno 650 (untested)")
-        } else {
-            GpuProfile(DEFAULT_DRIVER, "noconform", "1920x1080", "Adreno 740", "Snapdragon 8 Series / Adreno 740")
+        // issues 646 / 639 (the owner's ruling 2026-12-01): the pick itself is GpuProfilePick (pure, tested); the reads are the same
+        // ones as before, evaluated in the same order (8xx, then Lite), plus the renderer's Adreno model for the generic 7xx profile
+        private fun profileFor(context: Context): GpuProfile {
+            val adreno8xx = isAdreno8xxDevice(context)
+            val lite = !adreno8xx && isThorLite(context)
+            val renderer = if (adreno8xx || lite) null else runCatching { GPUInformation.getRenderer(context) }.getOrNull()
+            val kind = GpuProfilePick.kind(adreno8xx, lite, renderer, Build.MANUFACTURER)
+            val p = when (kind) {
+                GpuProfilePick.Kind.ADRENO_8XX ->
+                    GpuProfile(ADRENO_8XX_DRIVER, "noconform,sysmem", "1280x720", "Adreno 8xx", "Snapdragon 8 Elite / Adreno 8xx")
+                // 1.0.17 (the user: "there are 4 different versions of the ayn thor"; pick "Add a Lite profile now"): the Thor Lite's
+                // Snapdragon 865 / Adreno 650 got the Adreno 740's 1080p. Turnip drives the a6xx family; 720p, conservative. UNTESTED on a Lite
+                GpuProfilePick.Kind.THOR_LITE ->
+                    GpuProfile(DEFAULT_DRIVER, "noconform", "1280x720", "Adreno 650", "Thor Lite: Snapdragon 865 / Adreno 650 (untested)")
+                // issues 646 / 639: a non-Thor Adreno 7xx other than the 740 (the Retroid Pocket Duo's 722): the phone's own Vulkan
+                // driver through the Wrapper (adrenotools skipped: SYSTEM_DRIVER), 720p, conservative. UNTESTED: the player tests it
+                GpuProfilePick.Kind.ADRENO_7XX_SYSTEM ->
+                    GpuProfile(SYSTEM_DRIVER, "noconform", "1280x720", "Adreno 7xx", GpuProfilePick.genericEdition(renderer))
+                GpuProfilePick.Kind.ADRENO_740 ->
+                    GpuProfile(DEFAULT_DRIVER, "noconform", "1920x1080", "Adreno 740", "Snapdragon 8 Series / Adreno 740")
+            }
+            Timber.i("GPU profile: %s (%s; driver %s; renderer %s)", p.label, kind, p.driver, renderer ?: "not read")
+            // an Adreno 7xx by the renderer (the 740 Thors, the Duo's 722): DD-Turnip's offer (GraphicsDriver.profileA7xx)
+            return p.copy(adreno7xx = GpuProfilePick.isAdreno7xx(renderer))
         }
 
         private fun isThorLite(context: Context): Boolean =
@@ -1291,11 +1384,22 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
     }
 }
 
-private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, onStatus: (String) -> Unit): String {
+private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile, onStatus: (String) -> Unit): String {
+    // FOREVER SMART GRAPHICS (the user, 2026-12-03: "the render size should not be affected by the smart graphics at all, only the
+    // frame limit when smart mode is on"): in the game's AddOns and switched on, with smart mode on for this start = DS Forever's frame
+    // limit steps aside (SmartGraphics.limitAside); Render size and low-memory graphics apply. Decided once, before any of them
+    runCatching { com.jrees.wowcompanion.SmartGraphics.atLaunch(WowClientDownloader.flavorDir(gameRoot)) }
+        .onFailure {
+            com.jrees.wowcompanion.SmartGraphics.launched = false; com.jrees.wowcompanion.SmartGraphics.limitLaunched = false
+            com.jrees.wowcompanion.SmartGraphics.lowMemLaunched = false; Timber.w(it, "Smart Graphics: not read")
+        }
+    val profile = withRenderSize(context, detected)
     installBundledComponents(context, onStatus)
-    val driver = WowGpuDrivers.resolve(context, gpu.driver)
+    // 2026-11-23: Settings > General > Graphics driver (Recommended = the profile's own driver, exactly as before; a test driver only
+    // on the profiles that take one), logged as REQUESTED; the watch below logs what the game's processes really LOADED
+    val (gpu, driverLaunch) = withDriverChoice(context, profile, onStatus)
     com.jrees.wowcompanion.LauncherHooks.gpuLine =
-        com.jrees.wowcompanion.LauncherHooks.gpuLine.substringBefore("; selected driver ") + "; selected driver $driver"
+        com.jrees.wowcompanion.LauncherHooks.gpuLine.substringBefore("; selected driver ") + "; selected driver ${gpu.driver}"
     // b-dxvk-load-crash: the last run's DXVK log is kept (DXVK truncates it at start: a restart after a crash would erase it)
     runCatching { com.jrees.wowcompanion.DxvkLogs.rotate(com.jrees.wowcompanion.DxvkLogs.dir(context.dataDir)) }
     runCatching { com.jrees.wowcompanion.DxvkLogs.cacheDir(context.dataDir).mkdirs() }       // issue #12: DXVK's state cache
@@ -1333,6 +1437,9 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, onS
         if (learned != null && learned != pickBefore) com.jrees.wowcompanion.Settings.gameAccountPick = learned
         val ask = com.jrees.wowcompanion.Settings.gameAccountAsk
         val pick = com.jrees.wowcompanion.Settings.gameAccountPick
+        // feat/recommended-settings (the user's pick 2026-12-06, "Add the write path"): Use recommended settings' FidelityFX (the game's
+        // ResampleQuality 3) or its Undo, written here with the game closed, then taken
+        val resampleAsk = com.jrees.wowcompanion.Settings.resampleAsk
         val accountKeys = com.jrees.wowcompanion.GameConfigWtf.ensure(gameRoot, product, choice?.row,
             com.jrees.wowcompanion.GameRegion.chosen(context), lowMemory = com.jrees.wowcompanion.Settings.lowMemGraphics,
             askAccount = ask, screen = screen,
@@ -1341,10 +1448,19 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, onS
             // A: NO "!" written any more (the user's pick 2026-11-20 with "Controller picks the row"): the mark only serves a typed login
             // with a saved login name, and a list the game did not write may be what broke logins with BLZ51914400 (the fork's #62).
             // The pick is still LEARNED above from a mark the game wrote itself; Ask each time still clears a marked list
-            accountPick = null, lowMemory8 = com.jrees.wowcompanion.DeviceTier.lowMemCuts())
-        val learnedWord = when { learned == null -> "none marked"; learned == pickBefore -> "same"; else -> "new" }
-        accountPlay = com.jrees.wowcompanion.GameAccountDiag.Play(ask, pick != null,
-            com.jrees.wowcompanion.GameAccountDiag.learned(learned, pickBefore), shapeBefore, !ask && accountKeys.isNotEmpty())
+            // Smart Graphics (2026-12-03): low-memory graphics apply as if it were not there (SmartGraphics.lowMemAside: false)
+            accountPick = null, graphicsAside = com.jrees.wowcompanion.SmartGraphics.lowMemLaunched == true,
+            lowMemory8 = com.jrees.wowcompanion.DeviceTier.lowMemCuts(), resample = resampleAsk,
+            // issue 566 (the user's pick 2026-12-09, "Option, default ON"): the unit tooltip under the reticle
+            reticleTooltip = com.jrees.wowcompanion.Settings.reticleTooltip)
+        if (resampleAsk != null) {
+            com.jrees.wowcompanion.Settings.resampleTaken(resampleAsk)
+            Timber.i("Config.wtf: resample quality %s (the recommended settings)",
+                if (resampleAsk == com.jrees.wowcompanion.GameConfigWtf.Resample.FSR) "FidelityFX (ResampleQuality 3)" else "back as it was (Undo)")
+        }
+        val learnedState = com.jrees.wowcompanion.GameAccountDiag.learned(learned, pickBefore)
+        val learnedWord = learnedState.word
+        accountPlay = com.jrees.wowcompanion.GameAccountDiag.Play(ask, pick != null, learnedState, shapeBefore, !ask && accountKeys.isNotEmpty())
         if (ask) {
             Timber.i("Config.wtf game account: ask each time; cleared %s; pick %s (learned: %s)", accountKeys.joinToString(" ").ifEmpty { "nothing (no remembered choice)" },
                 if (pick != null) "set" else "unset", learnedWord)
@@ -1390,9 +1506,11 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, onS
             else -> com.jrees.wowcompanion.GameAccountDiag.Route.OWN_SCREEN
         })
     }
+    // fix/duo-vmem-budget (test builds): this session's memory lines in <flavor>/Logs/LastSession/mem.txt (the last one -> mem.prev.txt)
+    runCatching { com.jrees.wowcompanion.GameMemLog.newSession(File(gameRoot, product.flavorDir)) }.onFailure { Timber.w(it, "mem.txt: not started") }
     // #56 G1 + G3 (the user's approval 2026-11-19): our container's own video memory cap and BCn mode (GameVideoMemory), never a game CVar
-    val gfx = videoMemoryChoice(context)
-    val config = containerConfig(wineRoot, gpu.copy(driver = driver), "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx)
+    val gfx = videoMemoryChoice(context, gpu)
+    val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx)
     val container = containerManager.getContainerById(CONTAINER_ID)
     if (container == null) {
         onStatus("Creating prefix environment (first boot)...")
@@ -1405,7 +1523,112 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, onS
     // Frame generation (board f-frame-gen): Settings' values with the player's own Lossless.dll; Off = armed false, nothing else
     com.jrees.wowcompanion.FrameGen.init(context)
     containerManager.getContainerById(CONTAINER_ID)?.let { app.gamenative.utils.LsfgVkManager.applyDsForever(it); it.saveData() }
+    // which Vulkan driver the game's own processes map (diagnostics only: /proc/<pid>/maps of our uid's processes, a few looks, then none)
+    com.jrees.wowcompanion.GraphicsDriver.watch(driverLaunch, context.filesDir, keep = { com.jrees.wowcompanion.Settings.graphicsDriverRan = it },
+        forMs = 300_000L, defaultState = { com.jrees.wowcompanion.Settings.graphicsDriverDefaultState = it })
+    if (gpu.generic) perfStart(gpu, gfx)
     return CONTAINER_ID
+}
+
+/**
+ * the generic Adreno 7xx profile's start lines (PerfDiag, the owner 2026-12-01): one line per choice this start made, into WCMEM and
+ * mem.log, kept for the problem report. Never called on any other profile.
+ */
+private fun perfStart(gpu: GpuProfile, gfx: VideoMemoryChoice) = runCatching {
+    val S = com.jrees.wowcompanion.Settings
+    val tier = com.jrees.wowcompanion.DeviceTier
+    // the phone's own driver: Vulkan's own answer (VulkanBcProbe, fix/duo-city-memory), the GLES hint (GlesBcProbe) only when Vulkan
+    // could not be read; a Turnip test driver samples BC itself (its BCn mode says "native")
+    val bcHint = if (gpu.driver == SYSTEM_DRIVER) (gfx.vk?.let { com.jrees.wowcompanion.GameVideoMemory.vkBcWords(it) } ?: GlesBcProbe.hint())
+        else "Turnip exposes it (the test driver: ${gpu.driver})"
+    com.jrees.wowcompanion.PerfDiag.start(com.jrees.wowcompanion.PerfDiag.startLines(
+        profile = gpu.edition, driver = gpu.driver, bcHint = bcHint, bcn = gfx.bcn,
+        renderLines = com.jrees.wowcompanion.RenderSize.launched ?: S.renderSize, renderPicked = S.renderSizePicked, screen = gpu.screenSize,
+        fpsLimit = com.jrees.wowcompanion.FrameGen.fpsLimit, light8 = runCatching { tier.light8() }.getOrDefault(false),
+        lowMemGraphics = S.lowMemGraphics, lighterSetting = S.lighterMode, pageOut = S.pageOut, totalMb = tier.totalMb))
+}.onFailure { Timber.w(it, "perf start lines") }
+
+/**
+ * RENDER SIZE (Settings > Performance; the user's rulings 2026-11-27 on PR 615, based on a pull request by RenaeTheRaven): this start's
+ * container screen size is the setting's ([com.jrees.wowcompanion.RenderSize]: 720p by default on every device, a player's own pick
+ * kept), still fitted to the panel's shape ([PanelFit.renderScreen]). Read at every Play, so a pick applies from the next game start.
+ * Nothing of the game's is written for it (Config.wtf's keys are the ones written before: gxMaximize 1, gxWindowedResolution = the
+ * panel's size); the X surface follows the screen size (XServerView.fitSurfaceToScreen).
+ */
+private fun withRenderSize(context: Context, p: GpuProfile): GpuProfile {
+    // Forever Smart Graphics never affects it (the user, 2026-12-03: "the render size should not be affected by the smart graphics at
+    // all"; SmartGraphics.renderAside): the add-on's own RenderScale works inside this size
+    com.jrees.wowcompanion.Settings.init(context)
+    val lines = com.jrees.wowcompanion.Settings.renderSize
+    val panel = containerPanel(context)
+    val screen = PanelFit.renderScreen(lines, panel)
+    com.jrees.wowcompanion.RenderSize.launched = lines
+    Timber.i("Render size %s (%s): container screen %s (profile %s)", com.jrees.wowcompanion.RenderSize.label(lines),
+        if (com.jrees.wowcompanion.Settings.renderSizePicked) "the player's pick" else "the default", screen, p.screenSize)
+    return p.copy(screenSize = screen)
+}
+
+/**
+ * THE LAUNCH'S GRAPHICS DRIVER (the user, 2026-11-23: an opt-in test driver, the default unchanged): Recommended = [profile] as it is
+ * (its own driver, the same container config as before); a test choice on a profile that takes one = that driver's folder, unpacked
+ * first if needed ([installTestDriver]); a test choice that cannot be used = the recommended driver, with the reason logged.
+ */
+private fun withDriverChoice(context: Context, profile: GpuProfile, onStatus: (String) -> Unit):
+    Pair<GpuProfile, com.jrees.wowcompanion.GraphicsDriver.Launch> {
+    val G = com.jrees.wowcompanion.GraphicsDriver
+    com.jrees.wowcompanion.Settings.init(context)
+    if (WowGpuDrivers.selected(context) != null) {
+        val driver = WowGpuDrivers.resolve(context, profile.driver)
+        val launch = G.markLaunched(com.jrees.wowcompanion.GraphicsDriver.Choice.RECOMMENDED, driver, "Ext GPU driver choice", tuDebug = profile.tuDebug)
+        Timber.i("%s", G.requestLine(launch))
+        return profile.copy(driver = driver) to launch
+    }
+    // 1561: a start by default that never confirmed DD-Turnip loaded (the game or the app closed first) counts as failed: the phone's
+    // driver from this start on, unless the player picks DD-Turnip
+    if (com.jrees.wowcompanion.Settings.graphicsDriverDefaultState == G.DEFAULT_TRYING)
+        com.jrees.wowcompanion.Settings.graphicsDriverDefaultState = G.DEFAULT_FAILED
+    val choice = com.jrees.wowcompanion.Settings.graphicsDriver
+    val byDefault = !com.jrees.wowcompanion.Settings.graphicsDriverPicked && G.duoDefault &&
+        choice == com.jrees.wowcompanion.GraphicsDriver.Choice.DD_TURNIP
+    // 2026-12-01: the generic Adreno 7xx profile takes the test driver too (an opt-in experiment there: Mesa 26.3.1 lists the 722)
+    val takes = profile.driver == DEFAULT_DRIVER || profile.generic
+    // 2026-12-02: an Adreno 7xx-only driver (DD-Turnip) is never unpacked or used on another GPU
+    val fits = !choice.a7xxOnly || profile.adreno7xx
+    val installed = choice.folder != null && takes && fits && choice.asset in G.assets && installTestDriver(context, choice, onStatus)
+    val pick = G.pick(choice, profile.driver, takes, installed, profile.adreno7xx)
+    // DD-Turnip on the generic Adreno 7xx profile (the Duo): TU_DEBUG gets sysmem, as DroidDeck runs it there; every other start: the profile's
+    val tu = if (pick.driver == choice.folder) G.tuDebug(choice, profile.tuDebug, profile.generic) else profile.tuDebug
+    val launch = G.markLaunched(choice, pick.driver, pick.note, tuDebug = tu, byDefault = byDefault)
+    if (byDefault) com.jrees.wowcompanion.Settings.graphicsDriverDefaultState = G.DEFAULT_TRYING
+    Timber.i("%s", G.requestLine(launch))
+    return (if (pick.driver == profile.driver && tu == profile.tuDebug) profile else profile.copy(driver = pick.driver, tuDebug = tu)) to launch
+}
+
+/**
+ * a test driver's folder ready: its meta.json names it and its library is there. Unpacked from its zip when not, into "<folder>.part"
+ * first and renamed after the checks, so a stopped unpack never leaves a folder that looks installed (installDriver never unpacks a
+ * folder that has its meta.json again). The recommended drivers keep [installDriver], unchanged.
+ */
+private fun installTestDriver(context: Context, choice: com.jrees.wowcompanion.GraphicsDriver.Choice, onStatus: (String) -> Unit): Boolean {
+    val folder = choice.folder ?: return false
+    val asset = choice.asset ?: return false
+    val root = File(context.filesDir, "contents/adrenotools")
+    val dir = File(root, folder)
+    fun ready(d: File): Boolean = runCatching {
+        val meta = JSONObject(File(d, "meta.json").readText())
+        meta.optString("name") == folder && File(d, meta.optString("libraryName").ifEmpty { "-" }).let { it.isFile && it.length() > 0 }
+    }.getOrDefault(false)
+    if (ready(dir)) return true
+    onStatus("Installing the test graphics driver...")
+    val part = File(root, "$folder.part")
+    part.deleteRecursively(); dir.deleteRecursively()
+    part.mkdirs()
+    val ok = FileUtils.extractZipFromAssets(context, "bundled_components/$asset", part) && ready(part) && part.renameTo(dir)
+    if (!ok) {
+        Timber.e("Test graphics driver %s did not unpack from %s", folder, asset)
+        part.deleteRecursively()
+    }
+    return ok && ready(dir)
 }
 
 /**
@@ -1419,31 +1642,90 @@ private fun gameScreenSize(context: Context): String? = runCatching {
     d?.mode?.let { com.jrees.wowcompanion.GameConfigWtf.screenSize(it.physicalWidth, it.physicalHeight) }
 }.getOrNull()
 
-/** #56 G1 + G3: this launch's video memory cap and BCn emulation (GameVideoMemory), logged and kept for the WCMEM lines */
-private class VideoMemoryChoice(val env: String, val bcn: String)
+/**
+ * Issue 595: the panel the container's shape follows (PanelFit.containerPanel): display 0's default size as before, or with Swap
+ * screens on a device that is not a Thor the default size for the game's own display (ScreenSwap.gameDisplay, its physical mode)
+ */
+private fun containerPanel(context: Context): String? {
+    val d0 = runCatching { PluviaApp.getDefaultScreenSize() }.getOrNull()
+    val id = com.jrees.wowcompanion.ScreenSwap.gameDisplay
+    val swapped = if (id == android.view.Display.DEFAULT_DISPLAY) null else runCatching {
+        context.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(id)?.mode
+            ?.let { PanelFit.defaultFor(it.physicalWidth, it.physicalHeight) }
+    }.getOrNull()
+    val thor = GpuProfilePick.isAyn(Build.MANUFACTURER)
+    val panel = PanelFit.containerPanel(d0, swapped, thor)
+    if (panel != d0) Timber.i("Container shape: the game's display %d (%s), not display 0's (%s): Swap screens", id, panel, d0)
+    return panel
+}
 
-private fun videoMemoryChoice(context: Context): VideoMemoryChoice {
+/** #56 G1 + G3: this launch's video memory cap and BCn emulation (GameVideoMemory), logged and kept for the WCMEM lines */
+private class VideoMemoryChoice(val env: String, val bcn: String, val vk: com.jrees.wowcompanion.GameVideoMemory.VkBc? = null,
+                                val quality: String = "high")
+
+private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryChoice {
     val G = com.jrees.wowcompanion.GameVideoMemory
     val tier = com.jrees.wowcompanion.DeviceTier
     val total = tier.totalMb
     val cap = G.capMb(total, runCatching { tier.isLite() }.getOrDefault(false))
     val on = com.jrees.wowcompanion.Settings.vramCap
     // no Adreno read (an unreadable renderer) = the Wrapper's own "auto": BCn emulated only where the driver cannot sample it
-    val bcn = G.bcnEmulation(runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false))
+    // issues 646 / 639: on the phone's own driver (the generic Adreno 7xx profile) the Wrapper's "auto" (BCn emulated only where that
+    // driver cannot sample it); every Turnip profile exactly as before
+    // fix/duo-city-memory (the owner 2026-12-02: "on the duo I loaded in to stormwind and the same thing happened. 8 seconds then crash";
+    // the Duo's GPU memory 706 -> 1494 MB in about 5 s before its second kill): the phone's own driver is READ now (VulkanBcProbe,
+    // the Wrapper's own test), not guessed - "none" when it samples BC, the Wrapper's "auto" when it must emulate; Turnip as before
+    val system = gpu.driver == SYSTEM_DRIVER
+    val vk = if (system) VulkanBcProbe.answer() else null
+    val bcn = G.bcnEmulation(!system && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false), system, vk)
     val line = G.line(cap, on, total, bcn)
     Timber.i("Container graphics: %s", line)
     com.jrees.wowcompanion.MemWatch.launchGfx = G.short(cap, on)
     com.jrees.wowcompanion.MemWatch.note("launch: $line")
     // Light 8 (LIGHT8_PLAN.md change 5; the user's answer Q2 2026-11-21): the 8 GB Thors' two DXVK options beside the cap, read live and
     // logged once per launch with the exact DXVK_CONFIG; every other Thor's environment is test build 1516's (G.env(cap, on))
-    val light8 = runCatching { tier.light8() }.getOrDefault(false)
-    val env = G.env(cap, on, light8)
-    if (light8) {
-        val l8 = G.dxcfgLine(env)
+    val test = runCatching { com.jrees.wowcompanion.ThirdPartyAddons.testBuild() }.getOrDefault(false)
+    val name = "${Build.MANUFACTURER} ${Build.MODEL}"
+    // issue 687 (a 12 GB Thor killed in Thunder Bluff with Android's swap already ~3.5 of 4 GB used before Play): a tight swap at Play
+    // brings the 8 GB class's protections for this launch (GameVideoMemory.tightSwap: Light 8's options, the budget cap)
+    val (swapT, swapF) = runCatching {
+        val mem = File("/proc/meminfo").readLines()
+        fun mb(k: String) = mem.firstOrNull { it.startsWith("$k:") }?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull()?.div(1024L) ?: -1L
+        mb("SwapTotal") to mb("SwapFree")
+    }.getOrDefault(-1L to -1L)
+    val tight = G.tightSwap(total, swapT, swapF)
+    val swapLine = G.swapLine(swapT, swapF, tight, on)
+    Timber.i("Container graphics: %s", swapLine)
+    com.jrees.wowcompanion.MemWatch.note("launch: $swapLine")
+    val light8 = runCatching { tier.light8() }.getOrDefault(false) || (tight && on)
+    // fix/duo-dxvk-gpl (the owner 2026-12-03 after the Duo's Ironforge kill: "we really need to build a fix for that. its a critical
+    // stopper" / "in game settings are probably not going to be a long term fix. you need to get creative and pioneer this"; on 1562 /
+    // 1563 its kgsl still climbs 1.37 -> ~2.0 GB at ~20 fps with 50 ms+ hitches): the Retroid Pocket Duo only, test builds, the cap
+    // setting on - DXVK's graphics pipeline library off, the state cache kept, in the SAME DXVK_CONFIG (GameVideoMemory.DUO_DXVK)
+    val duoDxvk = G.duoDxvk(name, test, on)
+    val env = G.env(cap, on, light8, duoDxvk)
+    if (light8 || duoDxvk) {
+        val l8 = G.dxcfgLine(env, light8)
         Timber.i("Container graphics: %s", l8)
         com.jrees.wowcompanion.MemWatch.note("launch: $l8")
     }
-    return VideoMemoryChoice(env, bcn)
+    // fix/duo-vmem-budget (the user's pick 2026-12-02 "Cap the driver's report"): the 8 GB class (the Duo, the 8 GB Thors), test builds
+    // only - the Wrapper reports a 2560 MB heap and hides VK_EXT_memory_budget, so the game's budget is 2.5 GB, not the driver's 11 GB
+    val lite = runCatching { tier.isLite() }.getOrDefault(false)
+    val budget = G.budgetWithSwap(G.budgetCapMb(total, lite, name, test, on), tight, on, total, lite, name)
+    val budgetLine = G.budgetLine(budget, total, name, test)
+    Timber.i("Container graphics: %s", budgetLine)
+    com.jrees.wowcompanion.MemWatch.note("launch: $budgetLine")
+    if (budget != null) com.jrees.wowcompanion.MemWatch.launchGfx = G.short(cap, on, budget)
+    // fix/duo-city-memory: BC emulated on the phone's own driver, 8 GB class, test builds: the emulated textures as 8x8 ASTC (quality low)
+    val quality = G.wrapperQuality(system, vk, G.eightGbClass(total, runCatching { tier.isLite() }.getOrDefault(false), name), test)
+    if (system) {
+        val q = "BCn on the phone's own driver: " + (vk?.let { G.vkBcWords(it) } ?: "Vulkan unreadable") + "; emulation $bcn, " +
+            "emulated textures " + (if (quality == "low") "ASTC 8x8 (quality low: 8 GB class, test build)" else "ASTC 4x4 (quality high)")
+        Timber.i("Container graphics: %s", q)
+        com.jrees.wowcompanion.MemWatch.note("launch: $q")
+    }
+    return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn, vk, quality)
 }
 
 private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: String, gfx: VideoMemoryChoice): JSONObject {
@@ -1460,12 +1742,15 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: Str
         put("envVars", envVars)
         put("graphicsDriver", "Wrapper")
         put("graphicsDriverVersion", gpu.driver)
-        put("graphicsDriverConfig", "version=${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=${gfx.bcn},quality=high")
+        put("graphicsDriverConfig", "version=${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=${gfx.bcn},quality=${gfx.quality}")
         put("displayRenderer", "vulkan")
         put("dxwrapper", "dxvk-$DXVK_VERSION-1")
         put("dxwrapperConfig", "version=$DXVK_VERSION-1")
         put("wineVersion", "$PROTON_VERSION-1")
         put("containerVariant", "bionic")
+        // Sound path (the user's pick 2026-12-05, Settings > Performance > Memory): "pulseaudio" (Standard, the default and the driver
+        // every container had before) or "gnaudio" (Direct: GNAudio, GameNative PR 2476); written every start so a switch goes both ways
+        put("audioDriver", runCatching { com.jrees.wowcompanion.Settings.soundPath }.getOrDefault(com.jrees.wowcompanion.SoundPath.DEFAULT).driver)
         put("fexcoreVersion", "2609-0")
         put("drives", "D:/storage/emulated/0/DownloadE:/data/data/${BuildConfig.APPLICATION_ID}/storageG:${gameRoot.path}")
         put("executablePath", executablePath)

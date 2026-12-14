@@ -413,7 +413,12 @@ def main():
         function Frame:Show() CALLS.show = CALLS.show + 1; if self.OnShow then self.OnShow(self) end
             for _, fn in ipairs(self.hooks.OnShow or {}) do fn(self) end end
         function hooksecurefunc(t, k, fn)
-            if type(t) == "string" then return end
+            if type(t) == "string" then          -- fb1: the global CreateFrame's post-hook (Hub's Polestar frames known as made)
+                if t ~= "CreateFrame" then return end
+                local orig = CreateFrame
+                CreateFrame = function(...) local r = orig(...); k(...); return r end
+                return
+            end
             local orig = t[k]
             rawset(t, k, function(...) local r = orig(...); fn(...); return r end)
         end
@@ -463,7 +468,8 @@ def main():
     quick()
     l0 = G4.LATE.alpha
     slow()
-    chk("hub36: an unknown Polestar name: the 5 s look finds it (%s -> %s)" % (l0, G4.LATE.alpha), l0 == 1 and G4.LATE.alpha == 0)
+    chk("hub36 / fb1: an unknown Polestar name made later: known as it is made (no walk of _G), the 5 s look hides it (%s -> %s)"
+        % (l0, G4.LATE.alpha), l0 == 1 and G4.LATE.alpha == 0)
     L4.execute("STEP.alpha = 1")                           # anything that gave a protected frame its alpha back
     quick()
     chk("hub36: the 0.25 s look puts a drifted frame back to 0 (%s)" % G4.STEP.alpha, G4.STEP.alpha == 0)
@@ -617,6 +623,102 @@ def main():
     chk("hub72: nothing owed, nothing of Polestar's saved data written (%s -> %s)" % (sv0, G6.SV()),
         L6.eval("next(WowCompanion.hub.ps.mouse) == nil") and G6.SV() == sv0)
     chk("hub72: never Show / Hide from us (hide %d)" % G6.CALLS.hide, G6.CALLS.hide == 0)
+    # hub81 A HIDDEN POLESTAR'S 3D FACES HIDDEN TOO (the user on test 1545, Polestar 0.4.3.1: "Theres a head floating on my top screen
+    # from my polestar tracked quest"): the target list's rows (PolestarTargetRow1.., secure buttons on UIParent) each hold a PlayerModel
+    # (the creature's head); a 3D model draws past its parent's alpha, so the client's "seen" for a model is its OWN alpha
+    L7 = tc.lupa.LuaRuntime()
+    L7.execute(STUB + r"""
+        MADE = {}; TICKERS = {}; FIGHT = false
+        function InCombatLockdown() return FIGHT end
+        local base = CreateFrame
+        function CreateFrame(kind, name, parent)
+            local f = base(); f.alpha = 1; f.kind = kind; f.parent = parent; f.hooks = {}; f.kids = {}; f.name = name; MADE[#MADE + 1] = f
+            if name then _G[name] = f end
+            if type(parent) == "table" and parent.kids then table.insert(parent.kids, f) end
+            return f
+        end
+        function Frame:GetParent() return self.parent end
+        function Frame:GetObjectType() return rawget(self, "kind") or "Frame" end
+        function Frame:IsProtected() return rawget(self, "prot") == true end
+        function Frame:GetChildren() return (table.unpack or unpack)(self.kids or {}) end
+        function Frame:HookScript(k, fn) self.hooks[k] = self.hooks[k] or {}; table.insert(self.hooks[k], fn) end
+        function Frame:Show() CALLS.show = CALLS.show + 1; for _, fn in ipairs(self.hooks.OnShow or {}) do fn(self) end end
+        function hooksecurefunc(t, k, fn)
+            if type(t) == "string" then return end
+            local orig = t[k]
+            rawset(t, k, function(...) local r = orig(...); fn(...); return r end)
+        end
+        C_Timer = { After = function() end, NewTicker = function(s, fn) if not TICKERS[s] then TICKERS[s] = fn end end }
+        UIParent = setmetatable({ hooks = {}, kids = {} }, Frame)
+        PolestarDB = { qol = { targetButton = true } }
+        -- Polestar 0.4.3.1's target row (QoL/Buttons.lua newRow :2986, buildRow :2851): a secure button, a PlayerModel child
+        ROW = CreateFrame("Button", "PolestarTargetRow1", UIParent); ROW.prot = true
+        HEAD = CreateFrame("PlayerModel", nil, ROW); HEAD.prot = true
+        -- the guide window with a plain model of its own (not protected), and someone else's model
+        GF = CreateFrame("Frame", "PolestarGuideFrame", UIParent)
+        PIC = CreateFrame("PlayerModel", nil, GF)
+        OTHER = CreateFrame("Frame", "SomeoneElsesFrame", UIParent); OTHERM = CreateFrame("PlayerModel", nil, OTHER)
+        -- the client: a model is seen while its own alpha is above 0 (whatever its parent's); any other frame by its chain
+        function SEEN(f) if rawget(f, "kind") == "PlayerModel" then return f:GetAlpha() > 0.01 end
+            local a = 1; while f and f ~= UIParent do a = a * f:GetAlpha(); f = rawget(f, "parent") end; return a > 0.01 end
+    """)
+    L7.execute(open(HUB, encoding="utf-8").read().replace("local ADDON = ...", "local ADDON = 'WowCompanionHub'", 1))
+    G7 = L7.globals()
+    for i in range(1, len(G7.MADE) + 1):
+        if G7.MADE[i].OnEvent:
+            G7.MADE[i].OnEvent(G7.MADE[i], "PLAYER_LOGIN")
+    SW7, sw7 = G7.WowCompanion.hub.SW, G7.ROWS.uisw
+    q7, s7, m7 = G7.TICKERS[0.25], G7.TICKERS[5], G7.TICKERS[1]
+    sw7(None, SW7.PS_HIDE)
+    q7(); m7(); s7(); q7()
+    chk("hub81: hidden: the target row itself at 0 (%s)" % G7.ROW.alpha, G7.ROW.alpha == 0)
+    chk("hub81: hidden: the row's 3D head no longer floats on the top screen (its own alpha %s)" % G7.HEAD.GetAlpha(G7.HEAD),
+        not G7.SEEN(G7.HEAD))
+    chk("hub81: hidden: a model in the guide window hidden too (%s)" % G7.PIC.GetAlpha(G7.PIC), not G7.SEEN(G7.PIC))
+    chk("hub81: someone else's model untouched (%s)" % G7.OTHERM.GetAlpha(G7.OTHERM), G7.SEEN(G7.OTHERM))
+    # Polestar's own SetAlpha on the head (a lit tile, Buttons.lua:2272): back to 0 by the next 0.25 s look
+    L7.execute("HEAD:SetAlpha(1); PIC:SetAlpha(1)")
+    q7()
+    chk("hub81: Polestar lights the tile again: the head back to 0 at the 0.25 s look (%s, %s)" % (G7.HEAD.alpha, G7.PIC.alpha),
+        G7.HEAD.alpha == 0 and G7.PIC.alpha == 0)
+    # in a fight: the protected head never written (Polestar re-lights it meanwhile), the plain one still kept at 0
+    L7.execute("FIGHT = true; HEAD:SetAlpha(0.45); PIC:SetAlpha(0.45)")
+    q7(); m7()
+    chk("hub81: in a fight: the protected head left alone (%s), the plain model kept at 0 (%s)" % (G7.HEAD.alpha, G7.PIC.alpha),
+        G7.HEAD.alpha == 0.45 and G7.PIC.alpha == 0)
+    L7.execute("FIGHT = false")
+    q7()
+    chk("hub81: the fight over: the head back to 0 (%s)" % G7.HEAD.alpha, G7.HEAD.alpha == 0)
+    # Off: each model's own alpha back (Polestar's last word for the plain one: 0.45)
+    sw7(None, SW7.PS_SHOW)
+    chk("hub81: shown: the head and the guide's model back (%s, %s)" % (G7.HEAD.alpha, G7.PIC.alpha),
+        G7.SEEN(G7.HEAD) and abs(G7.PIC.alpha - 0.45) < 1e-9)
+    chk("hub81: never Show / Hide, nothing of Polestar's saved data (hide %d, targetButton %s)" % (G7.CALLS.hide, G7.PolestarDB.qol.targetButton),
+        G7.CALLS.hide == 0 and G7.PolestarDB.qol.targetButton is True)
+    # hub83 THE TARGET LIST NEVER POPS UP (the user, 2026-11-30: "There is another polestar thing that sometimes pops up with a list of
+    # my current objectives and then it resides. It looks like it was near the same place as those portraits"): the target list's rows
+    # (PolestarTargetRow1.., each a name with its count) and its mark (PolestarTargetAnchor). A row is a secure button (no SetAlpha hook)
+    # that Polestar repaints at its own opacity (Buttons.lua paintLook -> applyAlpha, TL.paintLooks at every fight's start and end, a
+    # hover), and the rows / the mark are made when first needed: only the 5 s look put them back to 0, so the list showed up to 5 s
+    # and went. Now the 0.25 s look keeps every row and the mark at 0 too.
+    sw7(None, SW7.PS_HIDE)
+    q7(); m7(); s7()
+    L7.execute('ROW2 = CreateFrame("Button", "PolestarTargetRow2", UIParent); ROW2.prot = true; ROW2:SetAlpha(0.9)'
+               '; MARK = CreateFrame("Button", "PolestarTargetAnchor", UIParent); MARK:SetAlpha(1)')
+    q7()
+    chk("hub83: a row and the list's mark made later: at 0 by the next 0.25 s look (%s, %s)" % (G7.ROW2.alpha, G7.MARK.alpha),
+        G7.ROW2.alpha == 0 and G7.MARK.alpha == 0)
+    L7.execute("FIGHT = true; ROW:SetAlpha(1); ROW2:SetAlpha(1)")       # TL.paintLooks at the fight's start
+    q7()
+    chk("hub83: Polestar repaints the rows at a fight's start: back to 0 by the 0.25 s look (%s, %s)" % (G7.ROW.alpha, G7.ROW2.alpha),
+        G7.ROW.alpha == 0 and G7.ROW2.alpha == 0)
+    L7.execute("FIGHT = false; ROW2:SetAlpha(0.8); ROW2:Show()")
+    q7()
+    chk("hub83: shown again by Polestar: kept at 0 (%s)" % G7.ROW2.alpha, G7.ROW2.alpha == 0)
+    sw7(None, SW7.PS_SHOW)
+    chk("hub83: Off: the rows and the mark visible again (%s, %s, %s)" % (G7.ROW.alpha, G7.ROW2.alpha, G7.MARK.alpha),
+        G7.SEEN(G7.ROW) and G7.SEEN(G7.ROW2) and G7.SEEN(G7.MARK))
+    chk("hub83: never Show / Hide from us (hide %d)" % G7.CALLS.hide, G7.CALLS.hide == 0)
     # hub54 (issue #267, reopening #197: "Turning it on does hide your target health bar but does not bring og one back"): the game's
     # Target / Player / Pet frames have Edit Mode's UpdateSystemSettingOpacity, which sets NOTHING for a system without an Opacity setting
     # (EditModeUnitFrameSystemMixin: only when ShouldShowSetting(Opacity); the presets give it to the party / raid frames alone). The stub

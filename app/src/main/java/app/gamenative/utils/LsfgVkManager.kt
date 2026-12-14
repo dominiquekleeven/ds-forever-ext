@@ -578,8 +578,24 @@ object LsfgVkManager {
         val fg = com.jrees.wowcompanion.FrameGen
         if (container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null) == null && container.getExtra(EXTRA_FPS_LIMITER_TARGET, null) == null)
             for ((k, v) in dsForeverLimitExtras(fg.LIMIT_DEFAULT)) container.putExtra(k, v)
-        if (fg.migrateLimit { lim -> for ((k, v) in dsForeverLimitExtras(lim)) container.putExtra(k, v) })
-            Timber.tag(TAG).i("DS Forever frame limit: set to %d once", fg.LIMIT_MIGRATED)
+        val smart = com.jrees.wowcompanion.SmartGraphics.limitLaunched == true
+        val current = fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null))
+        val kept = fg.asideSaved
+        val aside = fg.asideLimit(smart, kept, current)
+        aside.write?.let { lim -> for ((k, v) in dsForeverLimitExtras(lim)) container.putExtra(k, v) }
+        if (aside.saved != kept) fg.asideSaved = aside.saved
+        if (smart) {
+            for ((k, v) in dsForeverExtras(fg.snapshot(), isDllAvailable())) container.putExtra(k, v)
+            fg.markLaunched()
+            return
+        }
+        val before = fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null))
+        if (fg.migrateLimit(before) { lim -> for ((k, v) in dsForeverLimitExtras(lim)) container.putExtra(k, v) })
+            Timber.tag(TAG).i("DS Forever frame limit: set to %d once", fg.LIMIT_DEFAULT)
+        if (fg.genericProfile) {
+            val now = fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null))
+            fg.migrateGeneric(now) { lim -> for ((k, v) in dsForeverLimitExtras(lim)) container.putExtra(k, v) }
+        }
         val extras = dsForeverExtras(fg.snapshot(), isDllAvailable()) + (fg.takeAsk()?.let { dsForeverLimitExtras(it) } ?: emptyMap())
         for ((k, v) in extras) container.putExtra(k, v)
         fg.noteContainer(fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null)))

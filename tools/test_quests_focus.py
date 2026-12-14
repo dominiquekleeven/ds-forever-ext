@@ -204,13 +204,14 @@ check(len(acks) == 1 and not acks[0]['ok'] and acks[0].get('why') == 'did not ta
 check(any(x.get('type') == 'quests' for x in d), "the fresh list follows that refusal too")
 L.execute('REFUSE_FOCUS = nil')
 
-# 6. An explicit focus clears the retired planner pin and requests a map snapshot.
+# An explicit focus retires Ext's old route pin and requests a map snapshot.
 L.execute('''WowCompanion.routeWp = { active = true, qid = 92703,
     clear = function() WowCompanion.routeWp.active = false end }; SNAPS = {}''')
 n0 = int(L.eval('#SENT'))
 tap(L, "qpick", s3[93320]); tap(L, "qact", 2)
 d = docs(L, n0)
-check(not L.eval('WowCompanion.routeWp.active'), "the explicit focus clears the retired planner pin")
+check(not L.eval('WowCompanion.routeWp.active') and int(L.eval('WowCompanion.routeWp.qid')) == 92703,
+      "the explicit focus retires the old route without assigning it another quest", L.eval('WowCompanion.routeWp.qid'))
 check(L.eval('SNAPS[1]') == 'supertrack', "q48: the map snapshot is asked for at once (no SUPER_TRACKING_CHANGED fires)", L.eval('SNAPS[1]'))
 qd = [x for x in d if x.get('type') == 'quests']
 check(bool(qd) and qd[0]['q']['focus'] == 93320, "the quests document says the new focus", qd[0]['q'].get('focus') if qd else None)
@@ -249,7 +250,7 @@ L.execute('runTimers(NOW + 1)')
 pks = [x['q'].get('pk') for x in docs(L, n0) if x.get('type') == 'quests']
 check(bool(pks) and pks[-1] is not None and int(pks[-1]['q']) == 93320 and int(pks[-1]['n']) == 2,
       "q76: a quest just tracked as Manual is the player's pick even beside a quest event", pks)
-check('local QV = "q76"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q76")
+check('local QV = "q85"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q85")
 
 # Our tagged focus pushes and user waypoints are not manual quest choices.
 L.execute('KEEP.logAt = -100; KEEP.addId = nil; WowCompanion.stSource = function() return "the app" end')

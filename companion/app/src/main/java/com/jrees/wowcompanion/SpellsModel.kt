@@ -71,6 +71,7 @@ object SpellsModel {
         val note: String?,
         val mode: String = "book",  // "book", "bind" (the box waits), "result" (the box shows the answer), "confirm" (Book b42: A keeps, B undoes)
         val talentsPage: Boolean = false,   // the controller drives the room's Talents page (Book.lua b3 `pg`)
+        val legacyPage: Boolean = false,    // feat/legacy-room: the controller drives the Legacy room's page (Book.lua b104 `pg` "legacy")
         val backSelect: Boolean = false,    // the box's way back is SELECT (capture v4; the user 2026-09-30), B a place for a spell
         val ctrlTab: Boolean = false,       // the book's CONTROLLER TAB is lit or entered (Book.lua b4 `ctrl`)
         val croom: Boolean = false,         // b17: the hold is the CONTROLLER ROOM's (its own room on Home's bar), not the Spellbook's
@@ -86,6 +87,7 @@ object SpellsModel {
         val bindParty: Boolean = false,     // b71: the Party mode situation, its controller (`bpm`)
         val bindCbParty: Boolean = false,   // b71: the Party mode situation, its bar (`bcp`: the bar's party layer)
         val cbOn: Int? = null,              // b70: A on a Tap to cast tab with the bar Off, counted (the app turns the bar on)
+        val bindSel: Int? = null,           // Book b89 (fix/hold-tweaks): Select in the Bind box, counted (the app: controller <-> bar)
         /** Book b59 (the user, 2026-11-13: "when doing bind to a button from bags it should open the normal spell binding menu"): the box
          *  is open for this BAG ITEM (hosted by the Bags room: `via` "bags"); null = a spell's box */
         val bindItem: BoxItem? = null,
@@ -107,7 +109,9 @@ object SpellsModel {
                           /** Book b59: the box was a bag item's ([spellId] is the item's id) */
                           val item: Boolean = false,
                           /** Book b59 (issue #213's rule): the press CLEARED the item from that button (it was on it already) */
-                          val cleared: Boolean = false)
+                          val cleared: Boolean = false,
+                          /** Book b78 HOLD TO CAST: the button was HELD, so the spell went on as its hold spell (no game slot) */
+                          val hold: Boolean = false)
 
     fun parseCtl(msg: JSONObject): Ctl? {
         if (msg.optString("type") != "spellsctl") return null
@@ -127,9 +131,11 @@ object SpellsModel {
             bindCbFight = c.optInt("bcf", 0) == 1,
             bindParty = c.optInt("bpm", 0) == 1, bindCbParty = c.optInt("bcp", 0) == 1,
             cbOn = if (c.has("cbon")) c.optInt("cbon", 0) else null,
+            bindSel = if (c.has("bsel")) c.optInt("bsel", 0) else null,
             note = c.optString("note", "").takeIf { it.isNotEmpty() },
             mode = c.optString("mode", "book").ifEmpty { "book" },
             talentsPage = c.optString("pg", "book") == "talents",
+            legacyPage = c.optString("pg", "book") == "legacy",
             backSelect = c.optString("bk", "") == "select",
             ctrlTab = c.optBoolean("ctrl", false),
             croom = c.optBoolean("croom", false),
@@ -203,12 +209,14 @@ object SpellsModel {
         val pad = p?.let {
             val st = it.optInt("s", 0); val pg = it.optInt("pg", 0); val b = it.optInt("b", 0); val ps = it.optInt("p", 0)
             val fight = it.optBoolean("fight", false)                       // b37: an In combat bind has no game slot
+            val hold = it.optBoolean("hold", false)                         // Book b78: a hold spell has none either
             // Book b57: L3 / R3 (9 / 10) have no bar slot (PadMap m157: the stick's own button)
-            if ((st > 0 || fight || PadMapModel.isStick(ps)) && pg in 1..3 && b in 1..4 && ps in 1..10) PadSlot(st, pg, b, ps) else null
+            if ((st > 0 || fight || hold || PadMapModel.isStick(ps)) && pg in 1..3 && b in 1..4 && ps in 1..10) PadSlot(st, pg, b, ps) else null
         }
         val ok = msg.optBoolean("ok", false) && pad != null
         return BindResult(id, ok, if (ok) null else msg.optString("why", "failed").ifEmpty { "failed" }, pad,
-            p?.optBoolean("fight", false) == true, item = msg.optBoolean("item", false), cleared = ok && msg.optBoolean("clr", false))
+            p?.optBoolean("fight", false) == true, item = msg.optBoolean("item", false), cleared = ok && msg.optBoolean("clr", false),
+            hold = ok && p?.optBoolean("hold", false) == true)
     }
 
     /**

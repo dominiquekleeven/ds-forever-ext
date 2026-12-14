@@ -51,12 +51,24 @@ def main():
             raise ValueError("Packaged DNS shim does not match the from-source CI build")
         if "assets/wow-session-bridge.exe" not in archive.namelist():
             raise ValueError("Missing from-source browser-login helper")
+        renderer = root / "app/src/modern/jniLibs/arm64-v8a/libvulkan_renderer.so"
+        renderer_digest = hashlib.sha256(renderer.read_bytes()).hexdigest()
+        if hashlib.sha256(archive.read("lib/arm64-v8a/libvulkan_renderer.so")).hexdigest() != renderer_digest:
+            raise ValueError("Packaged renderer does not match the reviewed native build")
+        audio_digest = hashlib.sha256(archive.read("assets/gnaudio-guest-20261130.tzst")).hexdigest()
+        if audio_digest != "292003acac2c89f6f5cb462c804e5185733e1e77685e5530c50b99f6e2d2e72a":
+            raise ValueError("Packaged GNAudio payload does not match the public-source build")
     out = root / "dist"
     out.mkdir(exist_ok=True)
     target = out / f"DS-Forever-{version}.apk"
     shutil.copy2(apk, target)
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
-    (out / "SHA256SUMS").write_text(f"{digest}  {target.name}\n")
+    audio_source = root / "licenses/gnaudio/gamenative-audio-fae5e10-source.tar.gz"
+    audio_source_digest = hashlib.sha256(audio_source.read_bytes()).hexdigest()
+    if audio_source_digest != "2d409381224bf54b303beb269fadb3c85e7f7d9623327838b4e284fe44b62cd8":
+        raise ValueError("GNAudio source archive does not match the pinned public revision")
+    shutil.copy2(audio_source, out / audio_source.name)
+    (out / "SHA256SUMS").write_text(f"{digest}  {target.name}\n{audio_source_digest}  {audio_source.name}\n")
     (out / "SIGNATURE.txt").write_text(signing)
     (out / "BUILD.json").write_text(json.dumps({
         "repository": "dominiquekleeven/ds-forever-ext",
@@ -64,6 +76,9 @@ def main():
         "package": "app.dsforever.ext", "version": version, "versionCode": int(code),
         "sha256": digest, "bundled_components": components,
         "dns_shim_sha256": dns_digest,
+        "renderer_sha256": renderer_digest,
+        "gnaudio_payload_sha256": audio_digest,
+        "gnaudio_source_sha256": audio_source_digest,
         "device_tested": False,
     }, indent=2) + "\n")
     print("Verified", target.name, digest)

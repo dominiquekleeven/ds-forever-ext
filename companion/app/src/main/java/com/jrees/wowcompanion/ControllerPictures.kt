@@ -42,11 +42,17 @@ object ControllerPictures {
 
     /** the ids with a picture of their own (every Controller tile) */
     val IDS = setOf(ABXY, GLYPHS, PET_B, SMART_Y, PAUSE, ITEM, SPELL, CLASS_L, CLASS_R, GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID,
-        ATTACK_CAST, GameUi.SHOT_ID)
+        ATTACK_CAST, GameUi.SHOT_ID, HOLD_TIME, CD_NUMBERS, RETICLE_TIP)
 
     const val ABXY = "abxy"; const val GLYPHS = "glyphs"; const val PET_B = "petb"; const val SMART_Y = "smarty"
     const val PAUSE = "pause"; const val ITEM = "item"; const val SPELL = "spell"; const val CLASS_L = "classL"; const val CLASS_R = "classR"
     const val ATTACK_CAST = "attackcast"
+    /** m190 HOLD TO CAST: Settings' "Hold time" tile (Short / Normal / Long) */
+    const val HOLD_TIME = "holdtime"
+    /** Settings' "Cooldown numbers" tile (the user, 2026-12-05: On / Off, off by default; CastSettings.cdNumbers) */
+    const val CD_NUMBERS = "cdnumbers"
+    /** issue 566: Settings' "Tooltip at the reticle" tile (On / Off, on by default; Settings.reticleTooltip) */
+    const val RETICLE_TIP = "reticletip"
 
     /** sample icons (icons.pak file ids; never the player's own): food, water and three buffs for Smart Y, a few consumables and spells
      *  for the wheels, the res, the pet, Auto Shot, a harmful spell */
@@ -111,8 +117,89 @@ object ControllerPictures {
             GameUi.ATK_ID -> startAttack(c, look)
             ATTACK_CAST -> attackCast(c, look)
             GameUi.SHOT_ID -> autoShot(c, look)
+            HOLD_TIME -> holdTime(c, look)
+            CD_NUMBERS -> cdNumbers(c, look)
+            RETICLE_TIP -> reticleTip(c, look)
         }
     }
+
+    /** m190 Hold time: a face button with its hold spell's badge and (m195) the charge ring filling round the badge (the hold time's
+     *  share: m194's 2 / 3 / 4 looks), the fire point written beside it and, under it, that the hold spell casts when it is full (round
+     *  1533: the cast at the fill, not on the release) */
+    private fun holdTime(c: Canvas, look: Look) {
+        val cx = 84f; val cy = 52f; val r = 30f
+        pF.color = Color.rgb(16, 16, 18); c.drawCircle(cx, cy, r + 5f, pF)
+        val spells = SAMPLE_SPELLS
+        Icons.get(spells[1])?.let { bm ->
+            val s = c.save(); path.reset(); path.addCircle(cx, cy, r, Path.Direction.CW); c.clipPath(path)
+            c.drawBitmap(bm, null, RectF(cx - r, cy - r, cx + r, cy + r), pB); c.restoreToCount(s)
+        }
+        // m195: the charge ring round the small hold badge (the big button wears no arc): Long takes its whole loop, Short half of it
+        val frac = CastSettings.holdTime.ticks / 4f
+        val run = if (look.t > 0f) ((look.t % 2.2f) / 1.6f).coerceIn(0f, 1f) else 0.75f
+        val fill = (run / frac).coerceIn(0f, 1f)
+        HoldArt.badge(c, cx - r * 0.72f, cy + r * 0.62f, 13f, Icons.get(spells[4]), -1f, lit = run > 0f)
+        HoldArt.chargeRing(c, cx - r * 0.72f, cy + r * 0.62f, 13f, fill, fill >= 1f)
+        glyph(c, "a", cx + r * 0.75f, cy - r * 0.62f, 22f)
+        pF.color = Color.rgb(236, 224, 196); pF.textSize = 22f; pF.textAlign = Paint.Align.LEFT
+        c.drawText(HoldCast.holdWord(), 136f, cy + 8f, pF)
+        // round 1533: the hold spell casts when the ring is full - fitted to the well's width (W) in every language
+        val letGo = Tr.t(LET_GO)
+        pF.color = Color.rgb(196, 184, 160); pF.textSize = 18f
+        while (pF.textSize > 11f && pF.measureText(letGo) > W - 136f - 6f) pF.textSize -= 1f
+        c.drawText(letGo, 136f, cy + 34f, pF)
+    }
+    /** Cooldown numbers (the user, 2026-12-05): three sample buttons, two cooling under the game's dark sweep - with [Look.on] their
+     *  seconds in the middle (white over a dark edge, as the bars draw them), Off the sweep alone; the band's clock counts them down */
+    /** issue 566: a reticle at the centre and, while on, a unit tooltip beside it (a name line and two grey lines) */
+    private fun reticleTip(c: Canvas, look: Look) {
+        val cx = 70f; val cy = H / 2f; val r = 18f
+        pS.color = if (look.on) Color.WHITE else Color.argb(150, 255, 255, 255); pS.strokeWidth = 3f
+        c.drawCircle(cx, cy, r, pS)
+        c.drawLine(cx - r - 8f, cy, cx - r + 6f, cy, pS); c.drawLine(cx + r - 6f, cy, cx + r + 8f, cy, pS)
+        c.drawLine(cx, cy - r - 8f, cx, cy - r + 6f, pS); c.drawLine(cx, cy + r - 6f, cx, cy + r + 8f, pS)
+        if (!look.on) return
+        val box = RectF(cx + r + 16f, cy - 30f, cx + r + 120f, cy + 26f)
+        pF.color = Color.argb(225, 10, 12, 30); c.drawRoundRect(box, 5f, 5f, pF)
+        pS.strokeWidth = 2f; pS.color = Color.argb(200, 150, 150, 160); c.drawRoundRect(box, 5f, 5f, pS)
+        pF.color = Color.rgb(255, 210, 0); c.drawRect(box.left + 8f, box.top + 9f, box.left + 74f, box.top + 17f, pF)
+        pF.color = Color.argb(200, 220, 220, 220)
+        c.drawRect(box.left + 8f, box.top + 25f, box.left + 92f, box.top + 31f, pF)
+        c.drawRect(box.left + 8f, box.top + 38f, box.left + 60f, box.top + 44f, pF)
+    }
+
+    private fun cdNumbers(c: Canvas, look: Look) {
+        val s = 52f; val y = (H - s) / 2f
+        val lefts = floatArrayOf(0.62f, 0.25f, 0f)
+        val lens = floatArrayOf(20f, 90f, 0f)
+        for (i in 0 until 3) {
+            val x = 22f + i * (s + 13f)
+            slot(c, SAMPLE_SPELLS[(i + 2) % SAMPLE_SPELLS.size], x, y, s, false)
+            val len = lens[i]
+            if (len <= 0f) continue
+            // the clock runs only in the band (look.t): the share left and its seconds, looping
+            val left = if (look.t > 0f) (lefts[i] - (look.t % 8f) / len).let { if (it <= 0f) it + 1f else it } else lefts[i]
+            val save = c.save()
+            c.clipRect(x, y, x + s, y + s)
+            pF.color = Color.argb(185, 0, 0, 0)
+            val r = s * 0.75f
+            c.drawArc(RectF(x + s / 2f - r, y + s / 2f - r, x + s / 2f + r, y + s / 2f + r), -90f + 360f * (1f - left), 360f * left, true, pF)
+            c.restoreToCount(save)
+            if (!look.on) continue
+            val words = CdNumbers.words((left * len).toDouble(), len.toDouble()) ?: continue
+            pF.textAlign = Paint.Align.CENTER; pF.textSize = s * 0.45f; pF.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            val ty = y + s / 2f - (pF.ascent() + pF.descent()) / 2f
+            pS.color = Color.BLACK; pS.strokeWidth = s * 0.08f; pS.textAlign = Paint.Align.CENTER; pS.textSize = pF.textSize
+            pS.typeface = pF.typeface
+            c.drawText(words, x + s / 2f, ty, pS)
+            pF.color = Color.WHITE
+            c.drawText(words, x + s / 2f, ty, pF)
+            pF.typeface = null; pF.textAlign = Paint.Align.LEFT; pS.typeface = null; pS.textAlign = Paint.Align.LEFT
+        }
+    }
+
+    /** m194 / round 1533: the Hold time tile's second line */
+    const val LET_GO = "casts when full"
 
     // ---------------------------------------------------------------- Buttons
 
@@ -256,6 +343,7 @@ object ControllerPictures {
     private fun pauseArt(key: String) = "ricon_" + when (key) {
         "lfd" -> "groupfinder"; "store" -> "shop"; "map" -> "quests"; "menu" -> "gamemenu"; "time" -> "clock"
         PolestarSkip.KEY_SKIP, PolestarSkip.KEY_PREV -> "quests"
+        GameWindows.DJ -> "quests"                                        // feat/dj-pad: the Dungeon Journal (no kit icon of its own)
         else -> key
     }
 

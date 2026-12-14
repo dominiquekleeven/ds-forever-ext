@@ -82,4 +82,12 @@ Ext.17 also checks the selected memory, installer, Bags, and mail fixes. The Pol
 
 Ext.18 adds gates for Polestar Hide ownership, manual quest tracking, mailbox rows, player graphics choices, and corpse recovery. It keeps the Ext.17 package pins and release gates.
 
+Ext.19 adds the reviewed upstream 1.0.53 feature gates and the loading cost check. The signed APK gate also checks the rebuilt renderer and Direct audio payload hashes. The release includes the matching GNAudio source archive.
+
+### Ext.19 native inputs
+
+`bash tools/build-vulkan-renderer.sh` builds the modern renderer with pinned public dependencies. Add `--install` to replace the tracked renderer binary after review. The script uses an out-of-tree source copy. It omits the unrelated inherited `winlator` target, whose source files are absent.
+
+The Direct audio payload is built from unmodified public GNAudio revision `fae5e10ab9ca3983d982de4d0f89fe451577049e`. See `licenses/gnaudio/BUILD-RECEIPT.txt` for the toolchain and commands. The exact source archive is in the same directory. Release packaging checks its hash and attaches it beside the APK.
+
 These checks do not prove that a driver or the game works on an AYN Thor. Test on hardware before treating a build as stable. See [test instructions](RELEASE_EXT.md).

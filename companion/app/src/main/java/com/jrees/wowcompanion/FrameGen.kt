@@ -30,7 +30,7 @@ object FrameGen {
 
     private var prefs: SharedPreferences? = null
     private var dir: File? = null
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     /** the picker activity closed (the bottom screen's window, hidden while it was up, comes back): set by the host, run once */
     @Volatile var onPickerClosed: (() -> Unit)? = null
@@ -53,44 +53,121 @@ object FrameGen {
         }
     }
 
+    // ---- THE FRAME LIMIT (board n-fps-40; the user: "I want the 40 fps limiter to be set specifically in the game native settings,
+    // not wow"). It IS the launcher's own limiter (GameNative's quick-menu FPS limit: XServerScreen paces the renderer, the Present
+    // extension and the SHM path; with frame generation on, the lsfg-vk layer takes it as its base fps, so it limits the GAME's
+    // frames: 30 x2 = 60 shown). It lives in the container's fpsLimiterEnabled / fpsLimiterTarget extras. DS Forever's Settings row
+    // shows the container's value ([noteContainer], from the launcher at each start and from the quick menu) and a pick there is
+    // written into the container at the next game start ([takeAsk]). No game CVar, nothing in the game's files.
     // The launcher's base-game cap, not a game CVar or an output-FPS cap. The ext.2 migration queues 30 once;
     // later Settings picks apply at the next launch, and quick-menu picks apply through the existing runtime path.
 
-    /** Settings' base-game caps; the quick menu may hold any other value, shown as it is. */
+    /** Settings' base-game caps; the quick menu may hold any other value, shown as it is. 30 is the base for frame generation x2 */
     val LIMITS = listOf(30, 40, 60, 0)
     const val LIMIT_DEFAULT = 30
+    /** Ext: the one-time limit is the default itself, so the older migration can never move a container off 30 */
     const val LIMIT_MIGRATED = LIMIT_DEFAULT
     /** the launcher's limit for a container that never set one (XServerScreen: on, 60) */
     const val LIMIT_ENGINE_DEFAULT = 60
     private const val KEY_LIMIT = "fpsLimitContainer"
     private const val KEY_ASK = "fpsLimitAsk"
     private const val KEY_MIGRATED = "fpsLimit108"
+    /**
+     * set by the 1.0.8 migration, removed by the player's own pick: in Settings ([askLimit], since 1.0.8) and in the launcher's quick
+     * menu ([noteContainer] fromQuickMenu, since 1529). So "still there" = the player never picked a limit in Settings since 1.0.8
+     */
     private const val KEY_NOTE = "fpsLimitNote"
     private const val KEY_DEFAULTS = "defaults30x2Ext2"
     private const val KEY_BEFORE = "defaults30x2Ext2Before"
+    /** the limit migration ran (or a new install started at the default) */
+    private const val KEY_60 = "fpsLimit60"
 
     /**
      * Legacy launch migration, retained for old callers. [init] marks it done so it cannot override the ext.2 defaults or later picks.
+     * Its target is [LIMIT_DEFAULT] (Ext's 30) and it only touches a container still at [LIMIT_MIGRATED]: a pick of the player's own
+     * (a Settings pick of any value, a quick-menu value other than that, Off) is never changed. Pure, so the off-device test proves it.
      */
-    class LimitMigration(private val isDone: () -> Boolean, private val markDone: () -> Unit) {
-        /** true = it ran now */
-        fun run(write: (Int) -> Unit): Boolean {
-            if (isDone()) return false
-            write(LIMIT_MIGRATED)
-            markDone()
-            return true
-        }
+    fun limit60(done: Boolean, migrated108: Boolean, noteLeft: Boolean, containerLimit: Int): Int? = when {
+        done -> null
+        !migrated108 -> LIMIT_DEFAULT
+        noteLeft && containerLimit == LIMIT_MIGRATED -> LIMIT_DEFAULT
+        else -> null
     }
 
-    /** the migration on this install's flag (the launcher, at each game start); [write] puts the limit into the container */
-    fun migrateLimit(write: (Int) -> Unit): Boolean {
+    /**
+     * the migration on this install's flags (the launcher, at each game start): [current] = the container's limit now ([containerLimit]);
+     * [write] puts a limit into the container. Marks it done (and 1.0.8's, so it never writes 40 after) whatever it decided; the 1.0.8
+     * note goes (its words were about 40). true = it wrote now
+     */
+    fun migrateLimit(current: Int, write: (Int) -> Unit): Boolean {
         val p = prefs ?: return false
-        return LimitMigration({ p.getBoolean(KEY_MIGRATED, false) },
-            { p.edit().putBoolean(KEY_MIGRATED, true).putBoolean(KEY_NOTE, true).apply() }).run(write)
+        if (p.getBoolean(KEY_60, false)) return false
+        val v = limit60(false, p.getBoolean(KEY_MIGRATED, false), p.getBoolean(KEY_NOTE, false), current)
+        if (v != null) write(v)
+        p.edit().putBoolean(KEY_60, true).putBoolean(KEY_MIGRATED, true).remove(KEY_NOTE).apply()
+        return v != null
+    }
+
+    /**
+     * 30 FPS ON THE GENERIC ADRENO 7XX PROFILE (the owner, 2026-12-01, on the Retroid Pocket Duo's Adreno 722: "its running ... but its
+     * not great. anything we can do to help performance?"; the picked symptoms: low fps all the time, stutters, slow loading). ONCE per
+     * install, at a game start on that profile ([genericProfile], set by the launcher's GPU profile pick): a container still at the
+     * default ([LIMIT_DEFAULT]) goes to [GENERIC_DEFAULT] 30 (even pacing below what the GPU holds, less heat on a device that reports
+     * thermal throttling at 55-60 C). A limit the player set before (any other value, Off included) stays; a pick in Settings since the
+     * last start is applied after this, so it wins. Never on any other profile: every Thor's limit is exactly as before. Ext's default
+     * is already 30, so this one-time step changes nothing there.
+     */
+    const val GENERIC_DEFAULT = 30
+    private const val KEY_GENERIC = "fpsLimitGeneric30"
+    /** the generic Adreno 7xx profile is running this launcher (WoWForeverScreen's GPU profile pick); false on every Thor */
+    @Volatile var genericProfile = false
+
+    /** pure: the limit to write now on the generic profile, null = leave it ([done]: it ran before) */
+    fun generic30(done: Boolean, containerLimit: Int): Int? = if (!done && containerLimit == LIMIT_DEFAULT) GENERIC_DEFAULT else null
+
+    /** the one-time generic profile default on this install's flags (after [migrateLimit]); marks it done whatever it decided. true = wrote */
+    fun migrateGeneric(current: Int, write: (Int) -> Unit): Boolean {
+        val p = prefs ?: return false
+        if (p.getBoolean(KEY_GENERIC, false)) return false
+        val v = generic30(false, current)
+        if (v != null) write(v)
+        p.edit().putBoolean(KEY_GENERIC, true).apply()
+        return v != null
     }
 
     /** Settings notes the new default until the player picks a limit. */
     val limitNote: Boolean get() = prefs?.getBoolean(KEY_NOTE, false) ?: false
+
+    /**
+     * SMART GRAPHICS WITH SMART MODE ON (the user, 2026-12-03: "only the frame limit when smart mode is on"; was the 12-01 "It takes
+     * over"; [SmartGraphics.limitAside]): the launcher's limiter steps aside. Pure: [inCharge] this start's decision (in charge AND smart
+     * mode on); [saved] the player's limit kept aside at an earlier start (null = none); [current] the container's limit
+     * now. In charge: the limiter Off ([Aside.write] 0, unless it is Off already) and the limit kept aside (the first one only: a later
+     * start never keeps our own Off). Not in charge with one kept: it comes back while the container is still at our Off (a limit the
+     * player set in the launcher's quick menu meanwhile is theirs), and the record goes. Neither: nothing.
+     */
+    data class Aside(val write: Int?, val saved: Int?)
+    fun asideLimit(inCharge: Boolean, saved: Int?, current: Int): Aside = when {
+        inCharge -> Aside(if (current != 0) 0 else null, saved ?: current)
+        saved != null -> Aside(if (current == 0 && saved != 0) saved else null, null)
+        else -> Aside(null, null)
+    }
+    private const val KEY_ASIDE = "fpsLimitAside"
+    private const val KEY_KEEP_SG = "fpsLimitKeepSg"
+    /**
+     * THE FRAME LIMIT STAYS ON WITH SMART GRAPHICS (feat/recommended-settings; the user's pick 2026-12-06, "Cap at 30 even with SG": "the
+     * 30 limit stays on with Smart Graphics, and Smart Graphics' target is lowered to 30 to match. This keeps the setup that fixed your
+     * walking pulse"): set by Use recommended settings ([RecommendedSettings]), back as it was by its Undo. While set, smart mode on no
+     * longer sets the limiter aside ([SmartGraphics.limitAside]'s keep) and Smart Graphics' targets count the limit
+     * (SmartGraphicsMenu.framesNow). A player who never pressed it: false, the 12-03 rule exactly as before
+     */
+    var keepLimitWithSg: Boolean
+        get() = prefs?.getBoolean(KEY_KEEP_SG, false) ?: false
+        set(v) { if (v != keepLimitWithSg) { prefs?.edit()?.apply { if (v) putBoolean(KEY_KEEP_SG, true) else remove(KEY_KEEP_SG) }?.apply(); changed() } }
+    /** the player's limit kept aside while it steps aside for Smart Graphics' smart mode ([asideLimit]); null = none */
+    var asideSaved: Int?
+        get() = prefs?.getInt(KEY_ASIDE, -1)?.takeIf { it >= 0 }
+        set(v) { prefs?.edit()?.apply { if (v == null) remove(KEY_ASIDE) else putInt(KEY_ASIDE, v.coerceAtLeast(0)) }?.apply() }
 
     /** the container's limit from its extras (absent = the launcher's own default: on, 60); 0 = Off */
     fun containerLimit(enabledExtra: String?, targetExtra: String?): Int {
@@ -104,7 +181,12 @@ object FrameGen {
         get() {
             val ask = prefs?.getInt(KEY_ASK, -1) ?: -1
             if (ask in LIMITS) return ask
-            return (prefs?.getInt(KEY_LIMIT, LIMIT_DEFAULT) ?: LIMIT_DEFAULT).coerceAtLeast(0)
+            val p = prefs ?: return LIMIT_DEFAULT
+            val stored = p.getInt(KEY_LIMIT, LIMIT_DEFAULT).coerceAtLeast(0)
+            // before the first game start of this build Settings already shows what that start will set (the one-time migration)
+            val base = limit60(p.getBoolean(KEY_60, false), p.getBoolean(KEY_MIGRATED, false), p.getBoolean(KEY_NOTE, false), stored) ?: stored
+            // the generic Adreno 7xx profile: Settings shows its one-time 30 before the start that sets it (never on a Thor)
+            return if (genericProfile) generic30(p.getBoolean(KEY_GENERIC, false), base) ?: base else base
         }
 
     /** Settings' pick: written into the container at the next game start */
@@ -113,6 +195,19 @@ object FrameGen {
         prefs?.edit()?.remove(KEY_NOTE)?.apply()
         if (v == fpsLimit) { changed(); return }
         prefs?.edit()?.putInt(KEY_ASK, v)?.apply(); changed()
+    }
+
+    /**
+     * the Settings pick waiting for the next start and the 1.0.8 note, as stored (feat/recommended-settings: the recommended settings'
+     * Undo puts both back exactly, [restoreLimitPick])
+     */
+    data class LimitPick(val ask: Int?, val note: Boolean)
+    fun limitPick(): LimitPick = LimitPick(prefs?.getInt(KEY_ASK, -1)?.takeIf { it in LIMITS }, prefs?.getBoolean(KEY_NOTE, false) ?: false)
+    fun restoreLimitPick(p: LimitPick) {
+        val e = prefs?.edit() ?: return
+        if (p.ask == null) e.remove(KEY_ASK) else e.putInt(KEY_ASK, p.ask)
+        if (p.note) e.putBoolean(KEY_NOTE, true) else e.remove(KEY_NOTE)
+        e.apply(); changed()
     }
 
     /** the pending pick, taken (the launcher, at a game start); null = none */
@@ -126,7 +221,8 @@ object FrameGen {
     fun noteContainer(limit: Int, fromQuickMenu: Boolean = false) {
         val e = prefs?.edit() ?: return
         e.putInt(KEY_LIMIT, limit.coerceAtLeast(0))
-        if (fromQuickMenu) { e.remove(KEY_ASK); launchedLimit = limit.coerceAtLeast(0) }   // the quick menu applies it to the running game
+        // the quick menu applies it to the running game; and it is the player's own pick (1529: the 60 migration leaves it alone)
+        if (fromQuickMenu) { e.remove(KEY_ASK).remove(KEY_NOTE); launchedLimit = limit.coerceAtLeast(0) }
         e.apply(); changed()
     }
 
@@ -139,7 +235,7 @@ object FrameGen {
     /** a restart would change the running game's frame limit */
     fun limitNeedsRestart(launched: Int?, now: Int): Boolean = launched != null && launched != now
 
-    fun onChange(l: () -> Unit) { listeners.add(l) }
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
     private fun changed() { for (l in listeners.toList()) l() }
     /** Reset settings (ResetRun) removed saved values: the rows read them again */
     fun resetDone() {
@@ -191,7 +287,17 @@ object FrameGen {
     @Volatile var launched: Applied? = null
         private set
 
-    fun markLaunched() { launched = current(); launchedLimit = fpsLimit; changed() }
+    fun markLaunched() { launched = current(); live = null; launchedLimit = fpsLimit; changed() }
+
+    /**
+     * feat/city-cpu (the coordinator's report of the owner's measure files, 2026-12-02: a frame generation toggle in the running game
+     * left the files tagged with the launch's state): what the quick menu last hot-applied to the RUNNING game (on, multiplier);
+     * null = nothing since the start ([launched] holds). Set by LsfgQuickMenuHelper.applySettings, cleared at each start
+     */
+    @Volatile var live: Applied? = null
+
+    /** the quick menu's hot-apply in the running game ([live]): on with [multiplier], or off */
+    fun noteLive(on: Boolean, multiplier: Int) { live = if (on) Applied(true, sanitizeMultiplier(multiplier)) else OFF }
 
     /** a restart would change what frame generation does in the running game */
     fun needsRestart(launched: Applied?, now: Applied): Boolean = launched != null && launched != now

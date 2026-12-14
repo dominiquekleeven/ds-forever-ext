@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         createdGen++
+        live++                    // feat/exit-now: the exit waits until no launcher activity is left
 
         // DS Forever fork: the game belongs on the top screen; opened on another one (Cocoon's bottom grid) = moved there first
         if (com.jrees.wowcompanion.fork.DsForeverScreen.moveToTop(this, PluviaApp.xEnvironment != null)) return
@@ -129,6 +130,17 @@ class MainActivity : ComponentActivity() {
                 if (force && PluviaApp.xEnvironment != null) PluviaApp.events.emit(AndroidEvent.ForceCloseApp)
                 window.decorView.postDelayed({ if (!isFinishing) finishAndRemoveTask() }, if (force) 1_500L else 0L)
                 closeFallback(if (force) 1_500L else 0L)
+            }
+        }
+        // feat/exit-now (the user, 2026-11-24: "I want our built in close game button to completly close the app immidiatly"): the
+        // waiting screen's Menu > Exit game closes all of DS Forever at once, Local or Streaming - no Exit Game, no countdown (ExitNow)
+        com.jrees.wowcompanion.LauncherHooks.exitNow = { why -> ExitNowHost.start(applicationContext, why) }
+        // SLEEP (the user's ruling 2026-12-05, LidSleep): the old close of the GAME only, when its own Exit Game did not end it (the
+        // app stays: its start page back, Sleep's note with Play on it)
+        com.jrees.wowcompanion.LauncherHooks.forceCloseGame = { who ->
+            runOnUiThread {
+                com.jrees.wowcompanion.GameLife.closer = who
+                if (PluviaApp.xEnvironment != null) PluviaApp.events.emit(AndroidEvent.ForceCloseApp)
             }
         }
 
@@ -174,6 +186,8 @@ class MainActivity : ComponentActivity() {
         const val CLOSE_FALLBACK_MS = 5_000L
         /** bumped by every MainActivity onCreate (the fallback stands down for a DS Forever opened again) */
         @Volatile var createdGen = 0
+        /** feat/exit-now: launcher activities made and not yet destroyed (ExitNow ends the process once none is left) */
+        @Volatile var live = 0
     }
 
     // a home-screen shortcut tapped while DS Forever runs (singleTop): its mode, unless the game runs (ModeBridge decides)
@@ -224,6 +238,7 @@ class MainActivity : ComponentActivity() {
         PluviaApp.events.off<AndroidEvent.SetSystemUIVisibility, Unit>(onSetSystemUi)
         PluviaApp.events.off<AndroidEvent.SetAllowedOrientation, Unit>(onSetAllowedOrientation)
         PluviaApp.events.off<AndroidEvent.EndProcess, Unit>(onEndProcess)
+        live--
     }
 
     private fun hasReadyGameLifecycleState(action: String): Boolean {
@@ -245,6 +260,8 @@ class MainActivity : ComponentActivity() {
         // the game may have finished booting while the app was in the background, when Android refuses to start a foreground
         // service (upstream v2.4.4): before the move to the top screen below, which returns early
         if (PluviaApp.xEnvironment != null) GameSessionService.ensureStarted(applicationContext)
+        // issue 568: DS Forever's screen shown again: the indoor maps wait, so their quiet service goes
+        com.jrees.wowcompanion.IndoorKeepAlive.shown(applicationContext, true, "DS Forever in front")
         // DS Forever fork: an existing task brought back on the bottom screen (singleTop: no onCreate) moves to the top screen too
         if (com.jrees.wowcompanion.fork.DsForeverScreen.moveToTop(this, PluviaApp.xEnvironment != null)) return
         com.jrees.wowcompanion.fork.DsForeverScreen.current?.show()
@@ -261,7 +278,7 @@ class MainActivity : ComponentActivity() {
                     Timber.d("Game resume skipped due to suspend policy=never")
                 }
                 PluviaApp.isOverlayPaused -> {
-                    if (PluviaApp.isBootingSplashShowing) {
+                    if (PluviaApp.isBootingSplashShowing || com.jrees.wowcompanion.LaunchLoad.holdsPad()) {
                         // The Resume overlay sits under the booting splash, so the user could
                         // never press it; nothing is being played yet, so just carry on booting.
                         PluviaApp.xEnvironment?.onResume()
@@ -284,16 +301,29 @@ class MainActivity : ComponentActivity() {
     // this activity resumed while another display has the focus, and a Home press then reaches us as onUserLeaveHint / onStop only
     // #384 review: hideFor = this activity's own DS Forever only (after a Restart the new activity's is up before this one stops)
     override fun onUserLeaveHint() {
+        // issue 568: still in front - the moment Android lets the indoor maps' quiet service start before they build
+        com.jrees.wowcompanion.IndoorKeepAlive.shown(applicationContext, false, "DS Forever minimized")
+        com.jrees.wowcompanion.fork.DsForeverScreen.leaveHintFor(this)
         com.jrees.wowcompanion.fork.DsForeverScreen.hideFor(this)
         super.onUserLeaveHint()
     }
 
+    // DS Forever's single screen mode (the user, 2026-11-25): Android's launcher on the bottom screen takes the controller's keys at a touch
+    // there; this activity stays resumed (multi-resume) but is no more the TOP resumed one - the game's task is brought back (keysTop)
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        com.jrees.wowcompanion.fork.DsForeverScreen.topResumedFor(this, isTopResumedActivity)
+    }
+
     override fun onStop() {
+        com.jrees.wowcompanion.IndoorKeepAlive.shown(applicationContext, false, "DS Forever stopped")   // issue 568 (see onPause)
         com.jrees.wowcompanion.fork.DsForeverScreen.hideFor(this)
         super.onStop()
     }
 
     override fun onPause() {
+        // issue 568: the screen turning off reaches us here (no leave hint), within Android's few seconds after the front
+        com.jrees.wowcompanion.IndoorKeepAlive.shown(applicationContext, false, "DS Forever paused")
         com.jrees.wowcompanion.fork.DsForeverScreen.hideFor(this)
         PluviaApp.isActivityInForeground = false
         if (hasReadyGameLifecycleState("pause")) {

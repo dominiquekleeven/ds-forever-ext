@@ -32,14 +32,21 @@ object SettingsTabs {
      *  heading: nothing to fold, no heading stop, always open (Add-ons' Import button: the user, 2026-11-16, "Import addons should be a
      *  single button at the top of the list"); the first group that opens is then the first one WITH a heading */
     enum class Group(val tab: Tab, val heading: String, val headless: Boolean = false, val foldsAlone: Boolean = false) {
-        LOOK(Tab.GENERAL, "Look"), ACCOUNT(Tab.GENERAL, "Account"), HELP(Tab.GENERAL, "Help"),
+        LOOK(Tab.GENERAL, "Look"), ACCOUNT(Tab.GENERAL, "Account"),
+        // 2026-11-23 (the user's pick "Both (Recommended)": an opt-in test driver): one row, shown only where a test driver applies
+        GRAPHICS(Tab.GENERAL, "Graphics"),
+        HELP(Tab.GENERAL, "Help"),
         // the user's pick, 2026-11-19 ("reset to defaults buttons, split into four"): a FOLDING group on a tab that does not fold, just
         // above Support the Project; it shows folded (four destructive buttons stay out of the way until asked for)
         RESET(Tab.GENERAL, "Reset", foldsAlone = true),
         // Support the Project stays the page's last row: a group of its own with no heading, under Reset
         SUPPORT(Tab.GENERAL, "Support", headless = true),
         // GitHub #43 cb3 (the user, 2026-11-13: "the tap to cast bar should get its own bottom screen section"): its own group
-        HOME(Tab.BOTTOM, "Home"), CAST_BAR(Tab.BOTTOM, "Tap-to-cast bar"), MAP(Tab.BOTTOM, "Map"), CHAT(Tab.BOTTOM, "Chat"),
+        HOME(Tab.BOTTOM, "Home"),
+        // party sizing (the user's pick 2026-11-23: "Settings + Edit Home" - Settings > Party, per character): the party list's tile;
+        // headed "Party list" (Top screen has its own "Party" group: the game's party frames)
+        PARTY_LIST(Tab.BOTTOM, "Party list"),
+        CAST_BAR(Tab.BOTTOM, "Tap-to-cast bar"), MAP(Tab.BOTTOM, "Map"), CHAT(Tab.BOTTOM, "Chat"),
         // the layout editor (the user, 2026-11-16: "we need to make a way to basically edit the UI locations on the top screen from our UI
         // menu"; the design's pick: a first group "Layout" on Top screen, so it is the one that opens; Your HUD then opens folded)
         LAYOUT(Tab.TOP, "Layout"),
@@ -88,6 +95,9 @@ object SettingsTabs {
         // the user, 2026-11-18 (upstream v2.4.5's Browser login, opt-in): Off / On, from the next game start; the same "Restart the game"
         // row under Windows ID while the running game signed in the other way
         BROWSER_LOGIN(Group.ACCOUNT, BrowserLogin.ROW_ID, listOf(BrowserLogin.ROW_ID)),
+        // 2026-11-23: Recommended (today's driver, the default) / the test drivers this APK carries, from the next Play (GraphicsDriver);
+        // the same "Restart the game" row under it while the running game started with the other one
+        GRAPHICS_DRIVER(Group.GRAPHICS, GraphicsDriver.ROW_ID, listOf(GraphicsDriver.ROW_ID)),
         HELP(Group.HELP, "Help", listOf("Problem report", "Reload game UI")),
         COMPANION(Group.HELP, "Companion", listOf("Status"), Drawer.GAME_UI),
         // the user, 2026-11-19 ("add a link to my Kofi to the bottom of the General tab. just a simple button at the bottom that says
@@ -100,13 +110,17 @@ object SettingsTabs {
             // "Stance bar", "Pet bar": hidden for now (test40, the user: "hide the settings that don't do anything for now")
             "Focused quest",
             // the clock extras (the user's picks 2026-11-13): one row each
-            "Hearthstone", "Class teleport", "Gold", "Free bag slots", "Ammo", "DS WoW toolbar",
+            "Hearthstone", "Class teleport", "Gold", "Free bag slots", "Ammo", "Pet happiness", "DS WoW toolbar",
             // the user, 2026-11-20 ("put that as a toggle in the settings, off by default"): #471's rank badges (BottomTiles.RANK)
             "Spell rank badges",
+            // the user, 2026-11-30 (a hunter's experiment): the buffs between you and your pet (BottomTiles.PETBUFFS)
+            "Hunter pet buffs",
             // hold to talk (the user, 2026-11-16): under the toolbar, "On release" under its switch (HoldTalk)
             HomeSettingsSection.TALK_ROW, HomeSettingsSection.RELEASE_ROW), Drawer.HOME),
         // GitHub #43 cb3: Off / Left / Right / Both (Home's section draws it, as it drew the old Home row)
         // the bar in a fight (the user 2026-11-13: "a settings toggle to make them Hide/stay in combat"): Hide (the default) / Stay
+        // party sizing (2026-11-23): the party list's tile (BottomTiles.PARTY), its band's two lines - this character's record
+        PARTY_LIST(Group.PARTY_LIST, "Party list", listOf(HomeWidgetMenus.PARTY_GROW_LABEL, HomeWidgetMenus.PARTY_SIZE_LABEL), Drawer.HOME),
         CAST_BAR(Group.CAST_BAR, "Tap-to-cast bar", listOf("Tap-to-cast bar", "Show in combat"), Drawer.HOME),     // cb14 (D5b)
         MAP(Group.MAP, "Map", listOf("Minimap zoom outdoors", "Minimap zoom indoors", "World map")),
         CHAT(Group.CHAT, "Chat", listOf("Message input")),
@@ -130,7 +144,7 @@ object SettingsTabs {
             // hub61: the damage meter, the Cooldown Manager and its four parts (its band's lines)
             "Damage meter", "Cooldown Manager", "Essential", "Utility", "Buff icons", "Buff bars"), Drawer.GAME_UI),
         // ---- Controller
-        CONTROLLER(Group.BUTTONS, "Buttons", listOf("ABXY location", "Button glyphs")),
+        CONTROLLER(Group.BUTTONS, "Buttons", listOf("ABXY location", "Button glyphs", "Hold time", "Cooldown numbers", "Tooltip at the reticle")),     // m190: hold to cast's hold time (its tile last, after Smart Y); 12-05: Cooldown numbers after it
         // the user, 2026-11-16 ("a pet class specific option where pressing B in the out of combat home menu basically stops the pet
         // attacking"): B on Home's rest, per character; shown only for a pet class. 2026-11-17 ("to be clear I think this should just be a
         // smart pet feature that includes both of those settings in one"): the one Smart pet row replaces B: pet follow. 2026-11-18 ("I
@@ -155,7 +169,7 @@ object SettingsTabs {
         // Import (a .zip through Android's picker): ONE full-width button first on the tab (so first in this enum's Add-ons part), its status line and confirm card under it
         // (the user, 2026-11-16: "Import addons should be a single button at the top of the list"; SettingsView.drawImport)
         IMPORT(Group.IMPORT, "Import add-ons", listOf("Import add-ons")),
-        // the cards (2026-11-17): Polestar, Spoken, Manners, then QuestTrail (only while a copy is there: last, so it never leaves a hole);
+        // the cards (2026-11-17): Polestar, Spoken, Manners, Loot Sparkles (2026-11-30), then QuestTrail (only while a copy is there: last, so it never leaves a hole);
         // Quest tracking is Polestar's card's guide line (the same PolestarGuide choice)
         ADDON_POLESTAR(Group.CARDS, "Polestar", ThirdPartyAddons.POLESTAR.rowWords(), Drawer.ADDONS),
         ADDON_QUESTIE(Group.CARDS, "Questie", ThirdPartyAddons.QUESTIE.rowWords(), Drawer.ADDONS),
@@ -163,6 +177,13 @@ object SettingsTabs {
         QUEST_TRACKING(Group.CARDS, "Quest tracking", listOf("Quest tracking"), Drawer.ADDONS),
         ADDON_SPOKEN(Group.CARDS, "Spoken", ThirdPartyAddons.SPOKEN.rowWords(), Drawer.ADDONS),
         ADDON_MANNERS(Group.CARDS, "Manners", ThirdPartyAddons.MANNERS.rowWords(), Drawer.ADDONS),
+        // Forever Loot Sparkles (the user, 2026-11-30: "Add it, optional and off"): after Manners, so QuestTrail's stays last
+        ADDON_SPARKLES(Group.CARDS, "Loot Sparkles", ThirdPartyAddons.SPARKLES.rowWords(), Drawer.ADDONS),
+        // Forever Smart Graphics (the owner, 2026-12-01: a test add-on, "only in your test build"): after Loot Sparkles, so QuestTrail's
+        // stays last; shown in every build (2026-12-03, "show the card"), installed by default only in a test build ([shown])
+        ADDON_SMART_GRAPHICS(Group.CARDS, "Smart Graphics", ThirdPartyAddons.SMART_GRAPHICS.rowWords(), Drawer.ADDONS),
+        // LevelSmith (the profession guide; its bridge feeds the Professions room's guide card): after Smart Graphics, QuestTrail's still last
+        ADDON_LEVELSMITH(Group.CARDS, "LevelSmith", ThirdPartyAddons.LEVELSMITH.rowWords(), Drawer.ADDONS),
         ADDON_QUESTTRAIL(Group.CARDS, "QuestTrail", ThirdPartyAddons.QUESTTRAIL.rowWords(), Drawer.ADDONS),
         // offline voice (VoiceModels): English, and every other language in one file, each small and full ("Voice: English · 60 MB");
         // shown only in a build with libdsfwhisper.so
@@ -170,12 +191,15 @@ object SettingsTabs {
         // the imported list and the replacements waiting (ImportedAddons; SettingsView.drawImported): rows named by the add-ons themselves
         IMPORTED(Group.IMPORTED, "Imported", emptyList()),
         // ---- Performance
-        FRAMES(Group.FRAMES, "Frame limit and generation", listOf("Frame limit", "Lossless.dll", "Frame generation", "Multiplier",
+        FRAMES(Group.FRAMES, "Frame limit and generation", listOf("Frame limit", "Render size", "Lossless.dll", "Frame generation", "Multiplier",
             "Flow scale", "Performance mode", "Restart the game"), Drawer.TILES),
         // 1.0.17 (the user's pick "A setting, off by default"): the lighter behaviour on any Thor
         LIGHTER(Group.FRAMES, "Lighter mode", listOf("Lighter mode", "Low-memory graphics", "Home map: full detail", "Map style when zoomed out"), Drawer.TILES),
         INDOOR(Group.FRAMES, "Indoor maps", listOf("Build in the background", "Progress", "Route data"), Drawer.TILES),
-        STREAMING(Group.FRAMES, "Streaming", listOf("Stream settings"), Drawer.TILES);
+        STREAMING(Group.FRAMES, "Streaming", listOf("Stream settings"), Drawer.TILES),
+        // SLEEP (the user's ruling 2026-12-05, LidSleep): what a closed lid does - its own tile and band after Stream settings (this tab
+        // has no headings: the design's C6), the level and Custom's two timers
+        SLEEP(Group.FRAMES, "Sleep", listOf("Sleep", "Rested area", "Elsewhere"), Drawer.TILES);
 
         val tab: Tab get() = group.tab
     }
@@ -188,7 +212,9 @@ object SettingsTabs {
         Block.ADDON_QUESTIE -> ThirdPartyAddons.QUESTIE
         Block.ADDON_TOMTOM -> ThirdPartyAddons.TOMTOM
         Block.ADDON_SPOKEN -> ThirdPartyAddons.SPOKEN; Block.ADDON_POLESTAR -> ThirdPartyAddons.POLESTAR
-        Block.ADDON_QUESTTRAIL -> ThirdPartyAddons.QUESTTRAIL; Block.ADDON_MANNERS -> ThirdPartyAddons.MANNERS; else -> null }
+        Block.ADDON_QUESTTRAIL -> ThirdPartyAddons.QUESTTRAIL; Block.ADDON_MANNERS -> ThirdPartyAddons.MANNERS
+        Block.ADDON_SPARKLES -> ThirdPartyAddons.SPARKLES; Block.ADDON_SMART_GRAPHICS -> ThirdPartyAddons.SMART_GRAPHICS;
+        Block.ADDON_LEVELSMITH -> ThirdPartyAddons.LEVELSMITH; else -> null }
 
     fun blocks(tab: Tab): List<Block> = Block.values().filter { it.tab == tab && shown(it) }
     fun blocks(g: Group): List<Block> = Block.values().filter { it.group == g && shown(it) }
@@ -218,6 +244,11 @@ object SettingsTabs {
      *  Polestar and QuestTrail blocks are not shown (Spoken stays) */
     fun shown(b: Block): Boolean = when {
         b == Block.ADDON_VOICE -> VoiceModels.offered()
+        // only in the launcher, on a GPU profile that takes test drivers, with one in this APK
+        b == Block.GRAPHICS_DRIVER -> GraphicsDriver.rowShown()
+        // Forever Smart Graphics (the user, 2026-12-03, for release builds: "show the card"): offered in every build with its Install;
+        // installed by default only in a test build (ThirdPartyAddons.testDefault), a release player's own Install otherwise
+        b == Block.ADDON_SMART_GRAPHICS -> true
         !Settings.ROUTE_MODES_ON -> b != Block.ADDON_POLESTAR && b != Block.ADDON_QUESTTRAIL
         // 2026-11-12 (the user: "remove ... quest trail from the options"): QuestTrail is never offered; a copy a player installed keeps
         // its block (its Uninstall) while it is there or on its way in
@@ -227,11 +258,14 @@ object SettingsTabs {
     }
     fun viewBlocks(tab: Tab): List<Block> = blocks(tab).filter { it in VIEW_BLOCKS }
 
-    /** the tab [dir] (-1 / +1) steps from [tab] among the VISIBLE tabs, wrapping (L on the first goes to the last) */
-    fun step(tab: Tab, dir: Int): Tab {
+    /**
+     * the tab [dir] (-1 / +1) steps from [tab] among the VISIBLE tabs; null past an end. NO WRAP (the user's pick, 2026-11-25: "Stop
+     * everywhere": every room's L / R and its tab row stop at the ends, as the Controller room's and the tabs moved on top: RoomTabRow.step)
+     */
+    fun step(tab: Tab, dir: Int): Tab? {
         val all = visible
         val i = all.indexOf(tab).let { if (it < 0) 0 else it }
-        return all[Math.floorMod(i + dir, all.size)]
+        return RoomTabRow.step(i, all.size, dir)?.let { all[it] }
     }
 
     /**

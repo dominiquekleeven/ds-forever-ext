@@ -111,8 +111,8 @@ def main():
         return [L.eval("OURS[%d]" % i) for i in range(1, int(L.eval("#OURS")) + 1)]
 
     hub_src = open(HUB, encoding="utf-8").read()
-    chk("the tag: this fork's HV kept and hub92's note", re.search(r'local HV = "hub74"', hub_src) is not None
-        and "hub92 POLESTAR'S OWN HIDE" in hub_src)
+    chk("the tag: Hub hub93, hub92's note kept (hub91's too)", re.search(r'local HV = "hub98"', hub_src) is not None
+        and "hub92 POLESTAR'S OWN HIDE" in hub_src and "hub91 THE OPEN WORLD / CITY PRESETS" in hub_src)
 
     # A ON, THEN OFF
     L, G = boot()

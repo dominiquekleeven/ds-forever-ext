@@ -1,0 +1,62 @@
+GNAudio payload `gnaudio-guest-20261130.tzst` — build receipt
+=============================================================
+
+This asset is DS Forever's own build. It is not GameNative's asset copied byte
+for byte. The source is GameNative's public revision; the toolchain is this
+build's, so the bytes differ from GameNative's own payload.
+
+Source
+------
+- Project: gamenative-audio, https://github.com/GameNative/gamenative-audio
+- Revision: fae5e10ab9ca3983d982de4d0f89fe451577049e
+  ("Default the PCM capture to off")
+- Licence: LGPL-2.1-or-later. The project's COPYING and NOTICE are in this
+  directory, unchanged. No source file was modified.
+
+Build host and toolchain
+------------------------
+- Host: Linux x86_64 (Ubuntu VM).
+- rustc 1.100.1 (20ddd0171 2026-11-25), cargo 1.100.1 (3acc79c0c 2026-11-05),
+  rustup target aarch64-linux-android.
+- Android NDK r27c, 27.2.12479018 (`ANDROID_NDK_HOME`).
+- GNU tar 1.35, zstd CLI 1.5.7.
+- No external crates: Cargo.lock lists only the project's own crates. The host
+  unit tests pass with `cargo test --offline`.
+
+Commands (unmodified upstream scripts)
+--------------------------------------
+1. `sh alsa-plugin/build.sh`
+   Writes `dist/arm64-v8a/libasound_module_pcm_gamenative.so`. The script's own
+   16 KB check reported: LOAD align 0x4000, no TEXTREL.
+2. `GNAUDIO_ASSET=<path>/gnaudio-guest-20261130.tzst sh scripts/pack-alsa-asset.sh`
+   Packs `alsa-lib/` and `gamenative.conf` with `--mtime='1970-01-01 00:00:00'`
+   and `zstd -19`, and then runs `--check`.
+
+Hashes
+------
+| File | Size (B) | SHA-256 |
+|---|---|---|
+| gnaudio-guest-20261130.tzst | 203740 | 292003acac2c89f6f5cb462c804e5185733e1e77685e5530c50b99f6e2d2e72a |
+| alsa-lib/libasound_module_pcm_gamenative.so | 456360 | 4210c0559e11ce35ddfd62cd11269cb2cd351994003df9dd2888268bc628add6 |
+| gamenative.conf | 1774 | ee3e0aa8ad2f082835fa50e22141dd53b7f84b833d13e7c9a25f1480b98604ad |
+
+The config is byte-identical to the one in GameNative's asset. The plugin is not.
+The old binary's exact source revision remains unknown. This build uses the
+public revision recorded above.
+
+Binary facts
+------------
+- AArch64 ELF, DYN, bionic.
+- NEEDED: liblog.so, libdl.so, libaaudio.so, libc.so, libasound.so.2.
+- Exports `_snd_pcm_gamenative_open`; all LOAD segments align 0x4000; no TEXTREL.
+- Asset members carry mtime 1970-01-01, as the packing script sets.
+
+How to reproduce
+----------------
+Check out fae5e10, set `ANDROID_NDK_HOME`, run the two commands above with the
+same toolchain. Different rustc or zstd versions give other bytes; check the
+hashes in this table before you replace the asset.
+
+The release attaches GitHub's archive of this revision, not a second one:
+`gamenative-audio-fae5e10-source.tar.gz`, 257070 B, SHA-256
+2d409381224bf54b303beb269fadb3c85e7f7d9623327838b4e284fe44b62cd8.

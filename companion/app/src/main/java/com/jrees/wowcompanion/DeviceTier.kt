@@ -60,6 +60,17 @@ object DeviceTier {
     fun besideModel(): Boolean = besideModel(totalMb, runCatching { Settings.lighterMode }.getOrDefault(false))
 
     /**
+     * THE MODEL THAT BUILDS ASKED-FOR ICONS WHILE THE GAME RUNS (issue 654, the owner's ruling 2026-12-02, "16 GB: build in play": "on
+     * 16 GB Thors only (the 16 GB class, never 8/12 GB, never the Duo)"; [IconAsks]): [besideModel]'s 16 GB Thor Max (lighter mode off),
+     * and the maker AYN (Build.MANUFACTURER, as GpuProfilePick tells the Thors from the Retroid Pocket Duo and other phones). Never while
+     * the RAM is unknown.
+     */
+    fun playIconsModel(mb: Long, lighter: Boolean, manufacturer: String?): Boolean =
+        besideModel(mb, lighter) && manufacturer.orEmpty().trim().equals("AYN", ignoreCase = true)
+    fun playIconsModel(): Boolean = playIconsModel(totalMb, runCatching { Settings.lighterMode }.getOrDefault(false),
+        runCatching { android.os.Build.MANUFACTURER }.getOrNull())
+
+    /**
      * LOW-MEMORY GRAPHICS BY MODEL (the user's approval 2026-11-18, #56; Settings.lowMemGraphics while the player never picked): on for
      * the 8 GB Thors (Base, Lite) and the 12 GB Pro ([lowMemory]), off for the 16 GB Thor Max (the earlier ruling) and an unknown RAM
      */
@@ -81,6 +92,14 @@ object DeviceTier {
      */
     fun lowMemCuts(mb: Long, lite: Boolean = false): Boolean = eightGb(mb, lite) || lowMemory(mb)
     fun lowMemCuts(): Boolean = lowMemCuts(totalMb, runCatching { isLite() }.getOrDefault(false))
+
+    /**
+     * COMPRESS IDLE MEMORY BY MODEL (PageOut, 2026-11-23; Settings.pageOut while the player never picked): on for the 8 GB Thors
+     * ([eightGb]: Base, Lite), where the reports' free memory reaches 317 MB and the kills cost most; off for the 12 / 16 GB Thors (their
+     * lowest free memory in the reports stays above the trigger anyway) and an unknown RAM until device reports measure it
+     */
+    fun pageOutDefault(mb: Long, lite: Boolean = false): Boolean = eightGb(mb, lite)
+    fun pageOutDefault(): Boolean = pageOutDefault(totalMb, runCatching { isLite() }.getOrDefault(false))
 
     /**
      * LIGHT 8 (the approved plan LIGHT8_PLAN.md; the user's answers 2026-11-21: Q1 no Settings switch, automatic on 8 GB, the report

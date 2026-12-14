@@ -59,11 +59,12 @@ class DependencyQuestieTest {
         server = ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
         val base = "http://127.0.0.1:${server.localPort}"
         val names = listOf("all", "Cata", "Forever", "Mists", "TBC", "Vanilla", "Wrath")
-        val assets = names.joinToString(",") { f ->
+        // the release as the zip is now (a test may change it)
+        val assets = { names.joinToString(",") { f ->
             val n = "QuestieDB-1.1.2-$f.zip"
             if (f == "Forever") "{\"name\":\"$n\",\"size\":${zipBytes.size},\"digest\":\"sha256:${sha(zipBytes)}\",\"browser_download_url\":\"$base/dl/$n\"}"
             else "{\"name\":\"$n\",\"size\":1,\"digest\":\"sha256:${"0".repeat(64)}\",\"browser_download_url\":\"$base/dl/$n\"}"
-        }
+        } }
         Thread {
             while (!server.isClosed) {
                 val sock = runCatching { server.accept() }.getOrNull() ?: break
@@ -72,7 +73,7 @@ class DependencyQuestieTest {
                     val path = rd.readLine()?.split(' ')?.getOrNull(1) ?: return@use
                     while (true) { val h = rd.readLine() ?: break; if (h.isEmpty()) break }
                     val (code, body) = when (path) {
-                        "/repos/Questie/QuestieDB/releases/latest" -> 200 to "{\"tag_name\":\"v1.1.2\",\"assets\":[$assets]}".toByteArray()
+                        "/repos/Questie/QuestieDB/releases/latest" -> 200 to "{\"tag_name\":\"v1.1.2\",\"assets\":[${assets()}]}".toByteArray()
                         "/dl/QuestieDB-1.1.2-Forever.zip" -> 200 to zipBytes
                         else -> 404 to ByteArray(0)
                     }
@@ -117,5 +118,17 @@ class DependencyQuestieTest {
         // this app's own line, a minute later: kept, no new check
         val again = DependencyAddons.run(game, File(tmp, "cache"), state, now + 60_000L)
         assertTrue(again, again.contains("QuestieDB 1.1.2 installed"))
+    }
+
+    /** Ext requires the Forever package and contract 4, not upstream's contract 1. */
+    @Test fun aQuestieDbPastOurContractIsRejected() {
+        val root = File(tmp, "q").apply { mkdirs() }
+        File(root, "QuestieDB_Forever.toc").writeText("## Interface: 16001\n## Version: 1.1.4\n")
+        val config = File(root, "src/config.lua").apply { parentFile.mkdirs() }
+        config.writeText("config.contractVersion = 4\nconfig.minSupportedContract = 1\n")
+        assertNull(DependencyAddons.questieDbProblem(root))
+        config.writeText("config.contractVersion = 5\nconfig.minSupportedContract = 5\n")
+        assertTrue(DependencyAddons.questieDbProblem(root)!!.contains("contract 4"))
+        assertTrue(DependencyAddons.questieDbProblem(File(tmp, "missing")) != null)
     }
 }

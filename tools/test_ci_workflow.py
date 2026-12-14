@@ -114,6 +114,14 @@ class ParallelReleaseTest(unittest.TestCase):
         self.assertIn('version = "v4.4.1-release"', pin)
         self.assertIn("11_790_690L", pin)
 
+    def test_release_checks_loading_and_packages_the_audio_source(self):
+        for name in ("SoundPathTest", "LoadingMathTest", "RendererFreezeLocksTest"):
+            self.assertIn(f"--tests '*{name}'", JOBS["tests"])
+        packaging = (Path(__file__).resolve().parent / "ci_package.py").read_text()
+        for check in ("Packaged renderer does not match", "Packaged GNAudio payload does not match",
+                      "GNAudio source archive does not match", "shutil.copy2(audio_source, out / audio_source.name)"):
+            self.assertIn(check, packaging)
+
 
 if __name__ == "__main__":
     unittest.main()

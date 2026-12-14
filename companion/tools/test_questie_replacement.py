@@ -15,7 +15,7 @@ ADDONS = ASSETS / "addons"
 class QuestieReplacement(unittest.TestCase):
     def test_manifest_and_lua_compile(self):
         lines = (ASSETS / "manifest.txt").read_text().splitlines()
-        self.assertEqual("set 438", lines[0])
+        self.assertEqual("set 533", lines[0])
         listed = dict(line.split("  ", 1)[::-1] for line in lines[1:])
         actual = {p.relative_to(ADDONS).as_posix(): hashlib.md5(p.read_bytes()).hexdigest()
                   for p in ADDONS.rglob("*") if p.is_file()}
@@ -25,7 +25,7 @@ class QuestieReplacement(unittest.TestCase):
         for p in ADDONS.rglob("*.lua"):
             self.assertIsNone(compile_lua(p.read_text()), str(p))
         for p in ADDONS.rglob("*.toc"):
-            self.assertIn("## Version: Set 438", p.read_text())
+            self.assertIn("## Version: Set 533", p.read_text())
 
     def test_polestar_router_reads_its_public_api(self):
         source = (ADDONS / "WowCompanion/Map.lua").read_text()
@@ -76,7 +76,8 @@ class QuestieReplacement(unittest.TestCase):
         source = (ROOT / "companion/app/src/main/java/com/jrees/wowcompanion/ThirdPartyAddons.kt").read_text()
         self.assertIn('repo = "Questie/Questie", version = "12.12.0"', source)
         self.assertIn('"116eadd5833836d1b8ff30c9c8b5aaf724bc2de75eea362d6eee3d9962506b5f", listOf("Questie")', source)
-        active = re.search(r"var ALL: List<Addon> = listOf\(([^\n]+)\)", source)[1]
+        self.assertIn("var ALL: List<Addon> = PINNED", source)
+        active = re.search(r"internal val PINNED: List<Addon> = listOf\((.*?)\)", source, re.S)[1]
         self.assertIn("QUESTIE", active)
         self.assertIn("POLESTAR", active)
 

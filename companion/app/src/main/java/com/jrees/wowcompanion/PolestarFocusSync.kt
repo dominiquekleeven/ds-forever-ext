@@ -101,7 +101,6 @@ class PolestarFocusSync(paused: Boolean = false) {
         if (pushed > 0) { cancel = pushed; pushed = 0 }           // its focus check stops retrying it
     }
 
-
     /** a quest whose pushed focus the step has moved on from (its focus check is to stop retrying it), once; 0 none */
     fun takeCancel(): Int = cancel.also { cancel = 0 }
 

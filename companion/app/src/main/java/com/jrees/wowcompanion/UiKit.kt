@@ -297,6 +297,13 @@ object UiKit {
         }
         if (waiting) waitOnButton(c, r)
     }
+    /** feat/ctl-sheet-choices: [button] for a narrow choice (a skill page's lit choice): its word kept at [textSize], 6 px in */
+    fun choiceButton(c: Canvas, r: RectF, label: String, state: Button, textSize: Float) {
+        pressed(c, r, state == Button.DOWN) {
+            buttonPlate(c, r, state)
+            buttonLabel(c, r, label, state, textSize, r.left + 6f, r.right - 6f)
+        }
+    }
 
     /**
      * THE PRESS, ONE LOOK FOR EVERY PRESSABLE PIECE (the user, 2026-10-07, after Interact's pop-ups: "Popups working, all other
@@ -586,6 +593,7 @@ object UiKit {
             return
         }
         val e = minOf(edge, r.width() / 2f, r.height() / 2f)
+        if (!(e > 0f)) return // an empty or inverted box: the tile loops below would never advance
         c.save()
         c.clipRect(r.left, r.top + e, r.right, r.bottom - e)
         var y = r.top + e
@@ -733,6 +741,41 @@ object UiKit {
         }
         if (focus) focus(c, r)
     }
+
+    /**
+     * issue 693: HOME'S CHAT TAB BAND, the twin of the map's zone band beside it (the owner: "make sure that it looks fancy and fits
+     * esthetically"): the open tab's name ([label], already translated) centred in its chat [colour] on the game's zone bar plate, and
+     * at its right end a square button of the same plate with a gold chevron (down; up while the list is [open], a soft gold wash then),
+     * a gold dot on its corner while another tab has something unread ([unread]). [r] is the whole band, button included.
+     */
+    fun chatTabBand(c: Canvas, r: RectF, label: String, colour: Int, open: Boolean, unread: Boolean, down: Boolean = false) {
+        val bs = r.height()
+        val btn = RectF(r.right - bs, r.top, r.right, r.bottom)
+        val band = RectF(r.left, r.top, btn.left - 6f, r.bottom)
+        bandPlate(c, band)
+        val p = bodyPaint(zoneTextSize(label, band.width(), band.height()), colour).apply {
+            textAlign = Paint.Align.CENTER; setShadowLayer(3f, 0f, 1f, Color.BLACK)
+        }
+        c.drawText(fitEnd(label, p, band.width() - ZONE_TEXT_INSET), band.centerX(), band.centerY() - (p.ascent() + p.descent()) / 2f, p)
+        pressed(c, btn, down) {
+            bandPlate(c, btn)
+            if (open) glow(c, RectF(btn.left + bs * 0.16f, btn.top + bs * 0.16f, btn.right - bs * 0.16f, btn.bottom - bs * 0.16f), SOFT_GOLD, 0.7f)
+            val cx = btn.centerX(); val cy = btn.centerY(); val a = bs * 0.17f
+            chev.reset()
+            if (open) { chev.moveTo(cx - a, cy + a * 0.5f); chev.lineTo(cx + a, cy + a * 0.5f); chev.lineTo(cx, cy - a * 0.6f) }
+            else { chev.moveTo(cx - a, cy - a * 0.5f); chev.lineTo(cx + a, cy - a * 0.5f); chev.lineTo(cx, cy + a * 0.6f) }
+            chev.close()
+            pFlat.style = Paint.Style.FILL; pFlat.color = Color.BLACK; pFlat.alpha = 150
+            c.save(); c.translate(0f, 2f); c.drawPath(chev, pFlat); c.restore()
+            pFlat.alpha = 255; pFlat.color = Theme.gold; c.drawPath(chev, pFlat)
+            pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = 1.5f; pFlat.color = Color.rgb(120, 84, 20); c.drawPath(chev, pFlat)
+        }
+        if (unread) {
+            pFlat.style = Paint.Style.FILL; pFlat.color = Color.BLACK; c.drawCircle(btn.right - 9f, btn.top + 9f, 9f, pFlat)
+            pFlat.color = Theme.gold; c.drawCircle(btn.right - 9f, btn.top + 9f, 7f, pFlat)
+        }
+    }
+    private val chev = android.graphics.Path()
 
     /** a drawn envelope in the HUD's colours (no kit picture on the device yet): the parchment body, its flap's V, a gold edge */
     private fun envelope(c: Canvas, b: RectF) {
@@ -1303,7 +1346,8 @@ object UiKit {
     fun itemPlate(c: Canvas, r: RectF, icon: Bitmap?, name: String, colour: Int = Theme.text, count: Int = 0,
                   price: Long = -1, affordable: Boolean = true, selected: Boolean = false, unusable: Boolean = false,
                   edge: Int = 0, available: Boolean = true, qty: Int = 0, canLess: Boolean = true,
-                  canMore: Boolean = true, lessGlyph: String? = null, moreGlyph: String? = null) {
+                  canMore: Boolean = true, lessGlyph: String? = null, moreGlyph: String? = null,
+                  costs: List<Pair<Bitmap?, String>>? = null) {
         val s = r.height() - 20f
         if (selected) glow(c, RectF(r.left - 8f, r.top - 8f, r.right + 8f, r.bottom + 8f), Theme.gold, 0.6f)
         val plate = tex("plate")
@@ -1314,15 +1358,28 @@ object UiKit {
         val tx = r.left + s + 18f
         val room = r.right - 22f - tx
         val p = bodyPaint(27f, when { !available -> Theme.dim; unusable -> Theme.unusable; else -> colour })
-        if (price >= 0) {
+        if (price >= 0 || costs != null) {
             val shown = TextUtils.ellipsize(Tr.t(name), p, room, TextUtils.TruncateAt.END).toString()
             c.drawText(Tr.t(shown), tx, r.top + 24f - p.ascent() * 0.78f, p)
-            money(c, price, tx, r.bottom - 38f, 27f,
-                when { !available -> Theme.dim; affordable -> Theme.text; else -> Theme.unusable })
+            val tone = when { !available -> Theme.dim; affordable -> Theme.text; else -> Theme.unusable }
+            var mx = tx
+            if (costs == null || price > 0) mx = money(c, maxOf(0L, price), tx, r.bottom - 38f, 27f, tone) + 16f
+            // fix/trade-currency (Interact i194): what it costs besides money, each its icon and amount (VendorCosts), in the price's tone
+            if (costs != null) {
+                val cy = r.bottom - 38f; val ic = 32f
+                val pn = numberPaint(27f, tone)
+                for ((bmp, words) in costs) {
+                    if (mx + ic + 6f + pn.measureText(words) > r.right - 22f) break
+                    if (bmp != null) c.drawBitmap(bmp, null, RectF(mx, cy - ic / 2f, mx + ic, cy + ic / 2f), if (!available) pGrey else pBmp)
+                    mx += ic + 6f
+                    c.drawText(words, mx, cy - (pn.ascent() + pn.descent()) / 2f, pn)
+                    mx += pn.measureText(words) + 16f
+                }
+            }
         } else if (p.measureText(name) <= room) {
             c.drawText(Tr.t(name), tx, r.centerY() - (p.ascent() + p.descent()) / 2f, p)
         } else {
-            val l = StaticLayout.Builder.obtain(Tr.span(name), 0, Tr.span(name).length, p, room.toInt())
+            val l = StaticLayout.Builder.obtain(Tr.span(name), 0, Tr.span(name).length, p, room.toInt().coerceAtLeast(1))
                 .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(0f, 0.95f).build()
             c.save(); c.translate(tx, r.centerY() - l.height / 2f); l.draw(c); c.restore()
         }
@@ -2630,6 +2687,38 @@ object UiKit {
      * ONE HOME MODULE'S WELL, [r] the whole module: Theme.panel with a 2 px Theme.bronzeDim edge, radius [MODULE_R] x [scale].
      * [edgeOnly] = the edge alone (for a module whose content filled the well first, e.g. the map clipped by [moduleClip]).
      */
+    /** the 1535 polish: a module's well over the game in single screen mode's docks - the fill see-through
+     *  (SinglePlayLayout.GROUND_ALPHA), the metal edge softened (EDGE_ALPHA) */
+    fun dockWell(c: Canvas, r: RectF) {
+        if (SingleVision.on) { glass(c, r); return }
+        pFlat.style = Paint.Style.FILL; pFlat.shader = null; pFlat.color = Theme.panel; pFlat.alpha = SinglePlayLayout.GROUND_ALPHA
+        c.drawRoundRect(r, MODULE_R, MODULE_R, pFlat)
+        module(c, r, alpha = SinglePlayLayout.EDGE_ALPHA, edgeOnly = true)
+    }
+
+    /**
+     * THE VISION'S SURFACE (SingleVision, proposed; docs/SINGLE_SCREEN_VISION.md): one tint at the level [s] over the game, the one corner,
+     * the ink edge (a dark outline, a warm hairline inside it) - never the bottom screen's opaque panel or its metal ring. [edgeOnly] =
+     * the edge alone (the map: its own picture fills the well)
+     */
+    fun glass(c: Canvas, r: RectF, s: SingleVision.Surface = SingleVision.Surface.GLASS, edgeOnly: Boolean = false, k: Float = 1f) {
+        val rad = SingleVision.R * k
+        pFlat.shader = null
+        if (!edgeOnly) {
+            pFlat.style = Paint.Style.FILL
+            pFlat.color = Color.argb(s.alpha, SingleVision.TINT_R, SingleVision.TINT_G, SingleVision.TINT_B)
+            c.drawRoundRect(r, rad, rad, pFlat)
+        }
+        pFlat.style = Paint.Style.STROKE
+        val iw = SingleVision.INK_W * k
+        pFlat.strokeWidth = iw; pFlat.color = Color.argb(SingleVision.INK_ALPHA, 0, 0, 0)
+        c.drawRoundRect(RectF(r).apply { inset(iw / 2f, iw / 2f) }, rad, rad, pFlat)
+        val lw = SingleVision.LINE_W * k
+        pFlat.strokeWidth = lw; pFlat.color = Theme.gold; pFlat.alpha = SingleVision.LINE_ALPHA
+        c.drawRoundRect(RectF(r).apply { inset(iw + lw / 2f, iw + lw / 2f) }, maxOf(0f, rad - iw), maxOf(0f, rad - iw), pFlat)
+        pFlat.style = Paint.Style.FILL; pFlat.alpha = 255
+    }
+
     fun module(c: Canvas, r: RectF, alpha: Int = 255, edgeOnly: Boolean = false, scale: Float = 1f) {
         val rad = MODULE_R * scale
         if (!edgeOnly) {
@@ -2781,9 +2870,15 @@ object UiKit {
                     /** a quest the tracker does not hold (Home's list, the user 2026-11-17: "its confusing on that its not tracked"): the
                      *  map's grey disc in place of the number and a dim "Untracked" at the title row's end */
                     val untracked: Boolean = false,
+                    /** the custom pin's card ([CustomPin]): its gold map pin in the disc's place */
+                    val pin: Boolean = false,
                     /** ps8 (the user's pick, 2026-12-01: "Home keeps showing the live step with a 'looking back' mark"): a dim word at
                      *  the title row's end (as "Untracked"), null none */
-                    val tag: String? = null)
+                    val tag: String? = null,
+                    /** a tracked recipe's card ([TrackedRecipes]): its profession's icon (fileDataID, 0 none) in the disc's place */
+                    val icon: Int = 0,
+                    /** a tracked recipe's card: the recipe's own disc look (the icon, else a plain well) */
+                    val recipe: Boolean = false)
 
     /** the card's measures at scale 1 (the Map room's list: 400 px wide); Home draws it at [CARD_HOME_SCALE] */
     const val CARD_PAD = 12f
@@ -2791,6 +2886,9 @@ object UiKit {
     const val CARD_LINE = 31f
     const val CARD_DISC = 46f
     const val CARD_HOME_SCALE = 1.25f
+    /** the card in single screen mode's quest dock (the map dock's size). The tidy pass (SingleType): its objectives at the one body
+     *  size (26 px), its title at the title size (30 px) - was 0.85 (23 / 19.6 px, smaller than every other dock's text) */
+    const val CARD_DOCK_SCALE = SingleType.CARD_SCALE
 
     /** [questCard]'s height for [q] at [scale] (one title line + one line per objective; the empty card has two lines) */
     fun questCardHeight(q: QuestCard?, scale: Float = 1f, collapsed: Boolean = false, keepLine: Boolean = false): Float {
@@ -2833,15 +2931,16 @@ object UiKit {
     }
 
     fun questCard(c: Canvas, box: RectF, q: QuestCard?, alpha: Int = 255, scale: Float = 1f, bgAlpha: Int = 255,
-                  collapsed: Boolean = false, itemButton: Boolean = false, keepLine: Boolean = false) {
+                  collapsed: Boolean = false, itemButton: Boolean = false, keepLine: Boolean = false, glassPlate: Boolean = false) {
         val s = scale
         val layer = alpha < 255
         if (layer) c.saveLayerAlpha(box, alpha.coerceIn(0, 255))
         // [bgAlpha] < 255 = the card over the map (the user, b120: "give the quest a see through background so that I can still see
         // the map"): only the plate (fill + edge) is see-through; the words, the disc and the gold bar stay whole. Over a light map
         // the words keep their footing on a soft dark band that fades out from the card's left (where the words are) to the right
-        module(c, box, alpha = bgAlpha.coerceIn(0, 255), scale = s)
-        if (bgAlpha < 255) {
+        // the vision (SingleVision, proposed): the one glass surface, no metal ring, no second band
+        if (glassPlate) glass(c, box) else module(c, box, alpha = bgAlpha.coerceIn(0, 255), scale = s)
+        if (bgAlpha < 255 && !glassPlate) {
             pFlat.style = Paint.Style.FILL
             pFlat.shader = LinearGradient(box.left, 0f, box.left + box.width() * 0.75f, 0f,
                 Color.argb(((255 - bgAlpha) * 0.55f).toInt(), 0, 0, 0), Color.argb(0, 0, 0, 0), Shader.TileMode.CLAMP)
@@ -2864,7 +2963,13 @@ object UiKit {
             pFlat.style = Paint.Style.FILL; pFlat.color = Theme.gold
             c.drawRoundRect(RectF(box.left + 5f * s, box.top + 10f * s, box.left + 10f * s, box.bottom - 10f * s), 2.5f * s, 2.5f * s, pFlat)
         }
-        if (q.untracked && !q.turnIn) questDiscMuted(c, box.left + pad + 26f * s, titleMid, CARD_DISC * s, marker = false)
+        if (q.pin) CustomPinArt.draw(c, box.left + pad + 26f * s, titleMid + CARD_DISC * s * 0.46f, CARD_DISC * s * 0.98f)
+        else if (q.recipe) {
+            // a tracked recipe: its profession's icon in the game's slot well, the disc's size
+            val d = CARD_DISC * s * 0.86f
+            slot(c, Icons.getOrUnknown(q.icon.takeIf { it > 0 }), box.left + pad + 26f * s - d / 2f, titleMid - d / 2f, d)
+        }
+        else if (q.untracked && !q.turnIn) questDiscMuted(c, box.left + pad + 26f * s, titleMid, CARD_DISC * s, marker = false)
         else questDisc(c, box.left + pad + 26f * s, titleMid, CARD_DISC * s, if (q.turnIn) Quest.TURN_IN else Quest.PROGRESS, q.focused,
             if (q.turnIn) null else q.number)
         val pt = bodyPaint(27f * s, q.colour)
@@ -3118,38 +3223,92 @@ object UiKit {
      * piece's place and size eased between the two, so the block scales smoothly. [rowAlpha] = the row's own fade (the triggers).
      */
     fun clockBlock(c: Canvas, cx: Float, chipTop: Float, time: String, battery: Int, charging: Boolean, gold: Long?, spot: FloatArray?,
-                   items: List<BandItem>, g: Float, rowAlpha: Int = 255, chipAlpha: Int = 255, pose: CellPose? = null) {
+                   items: List<BandItem>, g: Float, rowAlpha: Int = 255, chipAlpha: Int = 255, pose: CellPose? = null,
+                   keep: Float = Float.NaN, lift: Float = 0f, clip: RectF? = null) {
         val floor = chipTop - ClockBand.CHIP_TOP + ClockBand.chipBottom(gold != null) + ClockBand.CHIP_PAD
         val grown = if (g > 0.001f && spot != null) clockGrown(spot, chipTop, time, battery, gold, items) else null
         val e = if (grown == null) 0f else g.coerceIn(0f, 1f)
+        // fix/badges-cast: never drawn into a cast name's lane ([clip]) while the cast may show
+        val clipped = if (clip != null) c.save().also { c.clipOutRect(clip) } else -1
         if (chipAlpha > 0) {
             val s = 1f + (grown?.let { it.chip - 1f } ?: 0f) * e
             c.save(); c.scale(s, s, cx, chipTop)
             clockChip(c, cx, chipTop, time, battery, charging, chipAlpha, gold, pose)
             c.restore()
         }
-        if (spot == null || items.isEmpty() || rowAlpha <= 0) return
-        if (grown == null || e <= 0f) { clockBand(c, spot, items, floor, rowAlpha, pose); return }
-        val pv = bandPaint(rowAlpha)
-        val small = clockBandBoxes(spot, items, floor)
-        for ((i, it) in items.withIndex()) {
-            // a plain scale: today's cell (icon over its value) from its place and size today to its grown place and size
-            val sb = small[i]
-            val w = bandWidth(it, pv)
-            val k0 = sb.height() / ClockBand.CELL_H
-            val k = k0 + (grown.rowScale - k0) * e
-            val left = sb.left + (grown.lefts[i] - sb.left) * e
-            val top = sb.top + (grown.rowTop - sb.top) * e
-            c.save()
-            pose?.apply(c, i, left + w * k / 2f, top + ClockBand.CELL_H * k / 2f)
-            c.translate(left, top); c.scale(k, k)
-            when (it) {
-                is BandItem.Icon -> {
-                    bandIcon(c, w / 2f, it.icon, it.cooling, it.glow, rowAlpha)
-                    if (it.value.isNotEmpty()) c.drawText(Tr.t(it.value), w / 2f, BAND_BASE, if (it.out) bandOut(pv) else pv)
+        val lk = if (keep.isNaN()) 0f else lift.coerceIn(0f, 1f)
+        if (spot != null && items.isNotEmpty() && rowAlpha > 0) {
+            if ((grown == null || e <= 0f) && lk <= 0f) clockBand(c, spot, items, floor, rowAlpha, pose)
+            else {
+                val pv = bandPaint(rowAlpha)
+                val small = smallBoxes(spot, items, floor, keep, lk)
+                for ((i, it) in items.withIndex()) {
+                    // a plain scale: today's cell (icon over its value) from its small place and size (lifted over a cast's name by [lk])
+                    // to its grown place and size
+                    val w = bandWidth(it, pv)
+                    cellBetween(small[i], w, grown, i, e, lk, cellAt)
+                    val left = cellAt[0]; val top = cellAt[1]; val k = cellAt[2]
+                    c.save()
+                    pose?.apply(c, i, left + w * k / 2f, top + ClockBand.CELL_H * k / 2f)
+                    c.translate(left, top); c.scale(k, k)
+                    when (it) {
+                        is BandItem.Icon -> {
+                            bandIcon(c, w / 2f, it.icon, it.cooling, it.glow, rowAlpha)
+                            if (it.value.isNotEmpty()) c.drawText(Tr.t(it.value), w / 2f, BAND_BASE, if (it.out) bandOut(pv) else pv)
+                        }
+                    }
+                    c.restore()
                 }
             }
-            c.restore()
+        }
+        if (clipped >= 0) c.restoreToCount(clipped)
+    }
+
+    private val cellAt = FloatArray(3)
+
+    /**
+     * a row cell between its small box [sb] (its width [w] at scale 1) and its grown place at [e] (0 small .. 1 grown; [grown] null =
+     * small), into [out] (left, top, scale): a plain scale from one to the other - and, as far as the small end is lifted over a cast's
+     * name ([lk], fix/badges-cast), an L instead of a diagonal: from the grown row (low and wide, under the buttons) it first shrinks and
+     * slides sideways into the neck's columns, then rises into the neck (growing back: down first, then out) - never across a button's
+     * corner. [lk] 0 = exactly the plain scale, as before
+     */
+    private fun cellBetween(sb: RectF, w: Float, grown: ClockBand.Grown?, i: Int, e: Float, lk: Float, out: FloatArray) {
+        val k0 = sb.height() / ClockBand.CELL_H
+        if (grown == null) { out[0] = sb.left; out[1] = sb.top; out[2] = k0; return }
+        var k = k0 + (grown.rowScale - k0) * e
+        var left = sb.left + (grown.lefts[i] - sb.left) * e
+        var top = sb.top + (grown.rowTop - sb.top) * e
+        if (lk > 0f) {
+            val ex = (2f * e - 1f).coerceAtLeast(0f); val ey = (2f * e).coerceAtMost(1f)
+            val kL = k0 + (grown.rowScale - k0) * ex
+            val c0 = sb.left + w * k0 / 2f; val c1 = grown.lefts[i] + w * grown.rowScale / 2f
+            val leftL = c0 + (c1 - c0) * ex - w * kL / 2f
+            val topL = sb.top + (grown.rowTop - sb.top) * ey
+            k += (kL - k) * lk; left += (leftL - left) * lk; top += (topL - top) * lk
+        }
+        out[0] = left; out[1] = top; out[2] = k
+    }
+
+    /**
+     * fix/badges-cast: the row's small boxes - today's ([clockBandBoxes]) eased by [k] toward the row lifted over a cast's name
+     * ([keep]: the lane's top less the clearance; ClockBand.lift), cell by cell. The way there is an L, never a diagonal: the first half
+     * slides each cell sideways to its lifted place at today's height (under the buttons: the hourglass is wide there), the second
+     * half raises it into the neck between the D-pad's Right and the faces' left button - so no cell cuts across a button's corner
+     * (and back the same way)
+     */
+    private fun smallBoxes(spot: FloatArray, items: List<BandItem>, floor: Float, keep: Float, k: Float): List<RectF> {
+        val a = clockBandBoxes(spot, items, floor)
+        if (k <= 0f || keep.isNaN()) return a
+        val b = clockBandBoxes(spot, items, floor, keep)
+        if (k >= 1f) return b
+        val kx = (2f * k).coerceAtMost(1f); val ky = (2f * k - 1f).coerceAtLeast(0f)
+        return a.indices.map { i ->
+            val p = a[i]; val q = b[i]
+            val top = p.top + (q.top - p.top) * ky; val h = p.height() + (q.height() - p.height()) * ky
+            val w = p.width() * h / p.height()
+            val cx = p.centerX() + (q.centerX() - p.centerX()) * kx
+            RectF(cx - w / 2f, top, cx + w / 2f, top + h)
         }
     }
 
@@ -3158,7 +3317,7 @@ object UiKit {
      * box (null = no gold) and each row cell's box, in the caller's px
      */
     fun clockBlockBoxes(cx: Float, chipTop: Float, time: String, battery: Int, gold: Long?, spot: FloatArray?, items: List<BandItem>,
-                        g: Float): Triple<RectF, RectF?, List<RectF>> {
+                        g: Float, keep: Float = Float.NaN, lift: Float = 0f): Triple<RectF, RectF?, List<RectF>> {
         val floor = chipTop - ClockBand.CHIP_TOP + ClockBand.chipBottom(gold != null) + ClockBand.CHIP_PAD
         val grown = if (g > 0.001f && spot != null) clockGrown(spot, chipTop, time, battery, gold, items) else null
         val e = if (grown == null) 0f else g.coerceIn(0f, 1f)
@@ -3168,17 +3327,15 @@ object UiKit {
         val cs = clockChipSize(time, battery, gold)
         val chip = scaled(RectF(cx - cs[0] / 2f, chipTop, cx + cs[0] / 2f, chipTop + cs[1]))
         if (spot == null || items.isEmpty()) return Triple(chip, goldBox, emptyList())
-        val small = clockBandBoxes(spot, items, floor)
+        val lk = if (keep.isNaN()) 0f else lift.coerceIn(0f, 1f)
+        val small = smallBoxes(spot, items, floor, keep, lk)
         if (grown == null || e <= 0f) return Triple(chip, goldBox, small)
         val pv = bandPaint(255)
+        val at = FloatArray(3)
         val cells = items.indices.map { i ->
-            val sb = small[i]
             val w = bandWidth(items[i], pv)
-            val k0 = sb.height() / ClockBand.CELL_H
-            val k = k0 + (grown.rowScale - k0) * e
-            val left = sb.left + (grown.lefts[i] - sb.left) * e
-            val top = sb.top + (grown.rowTop - sb.top) * e
-            RectF(left, top, left + w * k, top + ClockBand.CELL_H * k)
+            cellBetween(small[i], w, grown, i, e, lk, at)
+            RectF(at[0], at[1], at[0] + w * at[2], at[1] + ClockBand.CELL_H * at[2])
         }
         return Triple(chip, goldBox, cells)
     }
@@ -3190,20 +3347,28 @@ object UiKit {
     }
 
     /** the extras row's placement, its fit to the band's height and its top (shared by [clockBand] and [clockBandBoxes]) */
-    private fun bandLayout(spot: FloatArray, items: List<BandItem>, floor: Float, pv: Paint): Triple<ClockBand.Placement, Float, Float> {
+    private fun bandLayout(spot: FloatArray, items: List<BandItem>, floor: Float, pv: Paint,
+                           keep: Float = Float.NaN): Triple<ClockBand.Placement, Float, Float> {
         val fit = ((spot[3] - spot[1]) / ClockBand.CELL_H).coerceAtMost(1f)          // a shorter band: the row shrinks to its height
         val widths = FloatArray(items.size) { bandWidth(items[it], pv) * fit }
         val pl = ClockBand.place(widths, spot[0], spot[2], spot[4])
         val whole = pl.lefts.last() + widths.last() * pl.scale - pl.lefts[0]
         val top = ClockBand.rowTop(spot, pl.lefts[0], pl.lefts[0] + whole, ClockBand.CELL_H * fit * pl.scale, floor)
+        // fix/badges-cast: a cast's name under the row ([keep]: its lane's top less the clearance) - a row reaching it lifts clear
+        if (!keep.isNaN() && top + ClockBand.CELL_H * fit * pl.scale > keep) {
+            // an end cell's glow (the ready Hearthstone's halo, [bandIcon]: 1.1 icons round its middle) stays off the buttons too
+            fun reach(i: Int) = (items[i] as? BandItem.Icon)?.takeIf { it.glow }?.let { ClockBand.ICON * 1.1f * fit - widths[i] / 2f } ?: 0f
+            val (lp, lt) = ClockBand.lift(spot, widths, ClockBand.CELL_H * fit, floor, keep, maxOf(0f, reach(0), reach(items.size - 1)))
+            return Triple(lp, fit, lt)
+        }
         return Triple(pl, fit, top)
     }
 
     /** where [clockBand] puts each item (the Settings pictures ring the one a row is about) */
-    fun clockBandBoxes(spot: FloatArray, items: List<BandItem>, floor: Float = Float.NEGATIVE_INFINITY): List<RectF> {
+    fun clockBandBoxes(spot: FloatArray, items: List<BandItem>, floor: Float = Float.NEGATIVE_INFINITY, keep: Float = Float.NaN): List<RectF> {
         if (items.isEmpty()) return emptyList()
         val pv = bandPaint(255)
-        val (pl, fit, top) = bandLayout(spot, items, floor, pv)
+        val (pl, fit, top) = bandLayout(spot, items, floor, pv, keep)
         val k = fit * pl.scale
         return items.indices.map { i ->
             val w = bandWidth(items[i], pv) * fit * pl.scale
@@ -3429,6 +3594,29 @@ object UiKit {
     }
 
     /**
+     * PadMap m188 ON TOP OF YOUR MACRO (the user's pick 2026-11-23: "Mark a slot on Home and in the Controller room when an In combat
+     * spell or our command sits over a macro"): a small badge centred at ([cx], [cy]), radius [r] - the kit's dark gold-rimmed disc (as
+     * [wornMark] and Cast's DS mark) holding two stacked cards, the gold one in front: "something of ours lies over what you put here".
+     * Drawn by hand (no picture to miss), at any size.
+     */
+    fun overMark(c: Canvas, cx: Float, cy: Float, r: Float) {
+        pFlat.style = Paint.Style.FILL; pFlat.color = Color.argb(230, 12, 10, 8)
+        c.drawCircle(cx, cy, r, pFlat)
+        pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = maxOf(1f, r * 0.14f); pFlat.color = Theme.gold
+        c.drawCircle(cx, cy, r, pFlat)
+        val s = r * 0.78f; val o = r * 0.2f
+        // the card behind (the player's macro): an outline, lower left
+        pFlat.strokeWidth = maxOf(1f, r * 0.11f); pFlat.color = Color.rgb(236, 226, 200)
+        c.drawRect(cx - s / 2f - o, cy - s / 2f + o, cx + s / 2f - o, cy + s / 2f + o, pFlat)
+        // the card in front (ours): gold, upper right, edged dark so the two read apart
+        pFlat.style = Paint.Style.FILL; pFlat.color = Theme.gold
+        c.drawRect(cx - s / 2f + o, cy - s / 2f - o, cx + s / 2f + o, cy + s / 2f - o, pFlat)
+        pFlat.style = Paint.Style.STROKE; pFlat.color = Color.argb(230, 12, 10, 8); pFlat.strokeWidth = maxOf(1f, r * 0.08f)
+        c.drawRect(cx - s / 2f + o, cy - s / 2f - o, cx + s / 2f + o, cy + s / 2f - o, pFlat)
+        pFlat.style = Paint.Style.FILL
+    }
+
+    /**
      * AN ITEM IN THE HAND: it rides on the focused slot's lower right corner, the way it rides on
      * the game's cursor. [slot] is the slot the focus is on. The slot it came from is the room's
      * to grey (the game greys a locked slot).
@@ -3514,7 +3702,7 @@ object UiKit {
         val room = r.right - (if (mark != null) 66f else 16f) - (r.left + 100f)
         while (p.measureText(label) > room && p.textSize > 28f) p.textSize -= 1f
         if (p.measureText(label) > room && r.height() >= 92f) {
-            val l = StaticLayout.Builder.obtain(Tr.span(label), 0, Tr.span(label).length, TextPaint(p), room.toInt()).setMaxLines(2)
+            val l = StaticLayout.Builder.obtain(Tr.span(label), 0, Tr.span(label).length, TextPaint(p), room.toInt().coerceAtLeast(1)).setMaxLines(2)
                 .setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(0f, 0.92f).build()
             c.save(); c.translate(r.left + 100f, cy - l.height / 2f); l.draw(c); c.restore()
             return
@@ -4652,6 +4840,15 @@ object UiKit {
         c.drawRect(r, pFlat)
     }
 
+    /** the kit's pet happiness face for [mood] (1 unhappy, 2 content, 3 happy: the game's three), null = none / not in the kit (the pet
+     *  page's face and, feat/extras-polish, the clock extras row's pet badge) */
+    fun petMood(mood: Int): Bitmap? = if (mood in 1..3) tex(when (mood) { 1 -> "pet_mad"; 2 -> "pet_neutral"; else -> "pet_happy" }) else null
+
+    /** a clock extra's own picture by its Settings key (BottomTiles.CLOCK_LINES): its icon; the pet's happiness the kit's happy face
+     *  (feat/extras-polish; the line's icon when the kit has none) - edit mode's data-less cell and the "+" tray's row */
+    fun clockLinePicture(key: String): Bitmap? =
+        (if (key == "pet") petMood(3) else null) ?: BottomTiles.CLOCK_LINES.firstOrNull { it.first == key }?.let { Icons.get(it.third) }
+
     /** a class's own picture ([classFile] as the game gives it, "HUNTER"), or null when the kit has none */
     fun classIcon(classFile: String): Bitmap? = tex("classicon_" + classFile.lowercase())
 
@@ -4667,7 +4864,7 @@ object UiKit {
         val s = minOf(r.width() * 0.5f, r.height() * 0.4f)
         val top = r.top + r.height() * 0.12f
         framed(c, icon, r.centerX() - s / 2f, top, s)
-        if (mood in 1..3) tex(when (mood) { 1 -> "pet_mad"; 2 -> "pet_neutral"; else -> "pet_happy" })?.let {
+        petMood(mood)?.let {
             c.drawBitmap(it, null, RectF(r.left + 18f, r.top + 18f, r.left + 18f + 96f, r.top + 18f + 96f), pBmp)
         }
         return RectF(r.left + 24f, top + s + 20f, r.right - 24f, r.bottom - 20f)
@@ -5442,6 +5639,7 @@ object UiKit {
     private fun pauseIcon(key: String) = "ricon_" + when (key) {
         "lfd" -> "groupfinder"; "store" -> "shop"; "map" -> "quests"; "menu" -> "gamemenu"; "time" -> "clock"
         PolestarSkip.KEY_SKIP, PolestarSkip.KEY_PREV -> "quests"          // pk1: Polestar's Skip / Previous step (no kit icon of their own)
+        GameWindows.DJ -> "quests"                                        // feat/dj-pad: the Dungeon Journal (no kit icon of its own)
         else -> key
     }
 
@@ -5576,7 +5774,7 @@ object UiKit {
      * point 2 px lower with a shade at its lower edge (Strip.pushNow), [gold] 0..1 its press flash (Strip.goldNow: the gold light, brighter)
      */
     private fun pauseHubAt(c: Canvas, g: PauseGeo, cx: Float, cy: Float, size: Float, red: Float, b: Float, push: Float, gold: Float,
-                           alpha: Int = 255) {
+                           alpha: Int = 255, glyph: String? = null) {
         val box = RectF(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
         val p = push.coerceIn(0f, 1f)
         val l = c.saveLayerAlpha(RectF(box).apply { inset(-4f, -4f) }, alpha)
@@ -5584,7 +5782,7 @@ object UiKit {
         if (red < 1f) crDisc(c, box, false, 255)
         if (red > 0f) crDisc(c, box, true, (255 * red.coerceIn(0f, 1f)).toInt())
         if (gold > 0f) crDiscGold(c, box, gold.coerceIn(0f, 1f))
-        if (b > 0f) pad(c, backGlyph(), cx, cy, size * 0.30f, (255 * b.coerceIn(0f, 1f)).toInt())
+        if (b > 0f) pad(c, glyph ?: backGlyph(), cx, cy, size * 0.30f, (255 * b.coerceIn(0f, 1f)).toInt())
         if (p > 0f) {
             val r = size / 2f
             pCrShade.shader = RadialGradient(cx, cy - r * 0.35f, r * 1.25f, intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT,
@@ -5684,7 +5882,7 @@ object UiKit {
                     pointed: Int, heldOption: Int = -1, t: Float = PAUSE_OPEN_MS, hubDown: Float = 0f, line: String? = null,
                     lineAlpha: Float = 1f, glyphs: Boolean = true, up: String? = "Emotes", down: String? = "Sit / Stand",
                     pickGlyph: Boolean = false, left: String? = null, right: String? = null, hubGold: Float = 0f,
-                    title: String? = null): Boolean {
+                    title: String? = null, hubGlyph: String? = null): Boolean {
         val g = pauseGeo(screen)
         val tt = t.coerceIn(0f, PAUSE_OPEN_MS)
         // the game's order from here on
@@ -5706,7 +5904,7 @@ object UiKit {
         pauseDpadBar(c, screen, g, tt, heldOption, up, down, left, right)
         // the disc (the hub): Home's own disc turning RED as it lands, its B, its press
         val d = pauseDisc(screen, disc, discSize, tt)
-        pauseHubAt(c, g, d.cx, d.cy, d.size, d.red, if (glyphs) d.b else 0f, hubDown, hubGold)
+        pauseHubAt(c, g, d.cx, d.cy, d.size, d.red, if (glyphs) d.b else 0f, hubDown, hubGold, glyph = hubGlyph)
         val b = pSpan(tt, 440f, 600f)
         if (b > 0f) pauseBands(c, g, page, crEaseOut(b), 24f * g.k * (1f - crEaseOut(b)), title)
         if (line != null && lineAlpha > 0f)
@@ -5889,8 +6087,8 @@ object UiKit {
     // The user, 2026-11-18: "on the top right corner of the screen I want to add some kind of power button that effectively opens a
     // prompt to close DS forever. When streaming this should also close wow on the PC and revert everything back and be the clean way to
     // disconnect." The game's red button plate (the kit's `button_*`, as every red button of ours) with a gold power mark drawn on it in
-    // the colour of the red square buttons' marks, the layout's Y glyph on its lower-left corner (the pad's route, as closeX's B), the gold
-    // box while its prompt is up. The prompt: the kit's dialog over a dimmed stage, the question, one context line, Cancel (B) / Close (A).
+    // the colour of the red square buttons' marks, Select's glyph on its inner corner (2026-11-24: Y before; the top-left corner now,
+    // Edit with X top-right), the gold box while its prompt is up. The prompt: the kit's dialog over a dimmed stage, the question, one context line, Cancel (B) / Close (A).
 
     // fix/1492-feedback (the user, 2026-11-18, test 1492: "the button is a little bit too small"): 1.5x (78 -> 117), still the corner's
     const val POWER_SIZE = 117f
@@ -5906,11 +6104,26 @@ object UiKit {
         else -> "rev_y"
     }
 
-    /** the power button's box in [screen] (the pause view's canvas: the whole bottom screen), its top-right corner */
+    /** the power button's box in [screen] (the pause view's canvas: the whole bottom screen), its top-LEFT corner (the user, 2026-11-24:
+     *  "I want the power button swapped to the left side") */
     fun pausePowerBox(screen: RectF): RectF {
         val k = minOf(screen.width() / 1240f, screen.height() / 1080f)
         val sz = POWER_SIZE * k; val m = POWER_MARGIN * k
+        return RectF(screen.left + m, screen.top + m, screen.left + m + sz, screen.top + m + sz)
+    }
+
+    /** the Edit button's box: the top-RIGHT corner, the power button's size (the user, 2026-11-24: "an edit button added on the right") */
+    fun pauseEditBox(screen: RectF): RectF {
+        val k = minOf(screen.width() / 1240f, screen.height() / 1080f)
+        val sz = POWER_SIZE * k; val m = POWER_MARGIN * k
         return RectF(screen.right - m - sz, screen.top + m, screen.right - m, screen.top + m + sz)
+    }
+
+    /** a finger on the Edit button: its box grown as the power button's */
+    fun pauseEditHit(screen: RectF, x: Float, y: Float): Boolean {
+        val b = pauseEditBox(screen)
+        val grow = maxOf(0f, (96f - b.width()) / 2f) + 8f
+        return x >= b.left - grow && x <= b.right + grow && y >= b.top - grow && y <= b.bottom + grow
     }
 
     /** a finger on the power button: its box grown to the touch floor (96 px) and a little more */
@@ -5936,20 +6149,208 @@ object UiKit {
     }
 
     /**
-     * THE POWER BUTTON in [screen]'s top-right corner while the pause menu is open: [alpha] 0..1 (it comes in with the top row),
-     * [down] = held (the kit's press), [lit] = its prompt is up (the gold box), [glyph] = the Y glyph on its corner
+     * THE POWER BUTTON in [screen]'s top-left corner while the pause menu is open: [alpha] 0..1 (it comes in with the top row),
+     * [down] = held (the kit's press), [lit] = its prompt is up (the gold box), [glyph] = Select's glyph on its lower-right corner (the
+     * inner one; Nintendo's Minus, Xbox's View, PlayStation's Share: pad() draws the chosen set's)
      */
     fun pausePower(c: Canvas, screen: RectF, alpha: Float = 1f, down: Boolean = false, lit: Boolean = false, glyph: Boolean = true) {
         if (alpha <= 0f) return
         val r = pausePowerBox(screen)
-        val l = c.saveLayerAlpha(RectF(r.left - 60f, r.top - 20f, r.right + 20f, r.bottom + 60f), (255 * alpha.coerceIn(0f, 1f)).toInt())
+        val l = c.saveLayerAlpha(RectF(r.left - 20f, r.top - 20f, r.right + 60f, r.bottom + 60f), (255 * alpha.coerceIn(0f, 1f)).toInt())
         if (lit) focus(c, r)
         pressed(c, r, down) {
             buttonPlate(c, r, if (down) Button.DOWN else Button.UP)
             powerMark(c, r, POWER_GOLD)
         }
+        if (glyph) pad(c, "rev_minus", r.right - r.width() * 0.08f, r.bottom - r.height() * 0.08f, r.width() * 0.46f)
+        c.restoreToCount(l)
+    }
+
+    /**
+     * THE EDIT BUTTON in [screen]'s top-right corner while the pause menu is open (the user, 2026-11-24): the power button's red plate
+     * with a gold pencil (Edit Home's pencil badge, in the power mark's gold and outline), X's glyph on its lower-left corner (the inner
+     * one; the chosen set's X). [alpha] / [down] as the power button's
+     */
+    fun pauseEdit(c: Canvas, screen: RectF, alpha: Float = 1f, down: Boolean = false, glyph: Boolean = true) {
+        if (alpha <= 0f) return
+        val r = pauseEditBox(screen)
+        val l = c.saveLayerAlpha(RectF(r.left - 60f, r.top - 20f, r.right + 20f, r.bottom + 60f), (255 * alpha.coerceIn(0f, 1f)).toInt())
+        pressed(c, r, down) {
+            buttonPlate(c, r, if (down) Button.DOWN else Button.UP)
+            pencilMark(c, r, POWER_GOLD)
+        }
+        if (glyph) pad(c, xGlyph(), r.left + r.width() * 0.08f, r.bottom - r.height() * 0.08f, r.width() * 0.46f)
+        c.restoreToCount(l)
+    }
+
+    // ---------------------------------------------------------------- single screen mode: THE ONE SCREEN / TWO SCREENS BUTTON
+    //
+    // The user, 2026-11-25: "The button to shift it needs to be in the pause menu below the edit mode button"; the pick "Icon on Y": the
+    // power / Edit red plate, below Edit (Edit's box moved down by its size and the margin: HomePauseModel.screensBox), Y's glyph on its
+    // inner corner, its gold mark two screens: with two screens it shows "One screen" (the lower screen faint, an arrow rising into the
+    // upper one), in single screen mode "Two screens" (both solid, the arrow going down into the lower one).
+
+    /** the button's box below Edit: (1107, 149)-(1224, 266) on the bottom screen, (1787, 149)-(1904, 266) on the 1920 x 1080 top screen */
+    fun pauseScreensBox(screen: RectF): RectF {
+        val b = HomePauseModel.screensBox(screen.left, screen.top, screen.right, screen.bottom)
+        return RectF(b[0], b[1], b[2], b[3])
+    }
+
+    /** a finger on the button: its box grown as Edit's */
+    fun pauseScreensHit(screen: RectF, x: Float, y: Float): Boolean {
+        val b = pauseScreensBox(screen)
+        val grow = maxOf(0f, (96f - b.width()) / 2f) + 8f
+        return x >= b.left - grow && x <= b.right + grow && y >= b.top - grow && y <= b.bottom + grow
+    }
+
+    /**
+     * THE ONE SCREEN / TWO SCREENS BUTTON below Edit while the pause menu is open: [alpha] / [down] as Edit's; [single] = single screen
+     * mode is on (the picture = "Two screens"), else "One screen"; [glyph] = Y's glyph on its lower-left (inner) corner, the chosen set's
+     */
+    fun pauseScreens(c: Canvas, screen: RectF, alpha: Float = 1f, down: Boolean = false, single: Boolean = false, glyph: Boolean = true) {
+        if (alpha <= 0f) return
+        val r = pauseScreensBox(screen)
+        val l = c.saveLayerAlpha(RectF(r.left - 60f, r.top - 20f, r.right + 20f, r.bottom + 60f), (255 * alpha.coerceIn(0f, 1f)).toInt())
+        pressed(c, r, down) {
+            buttonPlate(c, r, if (down) Button.DOWN else Button.UP)
+            screensMark(c, r, POWER_GOLD, single)
+        }
         if (glyph) pad(c, yGlyph(), r.left + r.width() * 0.08f, r.bottom - r.height() * 0.08f, r.width() * 0.46f)
         c.restoreToCount(l)
+    }
+
+    /** two stacked screen outlines in [r] (the upper 0.56 x 0.30 of it, the lower 0.40 x 0.26, 0.06 apart) and a gold arrow: [single]
+     *  = both solid, the arrow down into the lower (the picture "Two screens"); else the lower at 45 %, the arrow rising into the upper
+     *  ("One screen"); in [colour] with the dark outline of the kit's marks (the power mark's) */
+    private fun screensMark(c: Canvas, r: RectF, colour: Int, single: Boolean) {
+        val w = r.width(); val h = r.height(); val d = minOf(w, h)
+        val cx = r.centerX()
+        val uw = w * 0.56f; val uh = h * 0.30f; val lw = w * 0.40f; val lh = h * 0.26f; val gap = h * 0.06f
+        val top = r.centerY() - (uh + gap + lh) / 2f - h * 0.02f
+        val up = RectF(cx - uw / 2f, top, cx + uw / 2f, top + uh)
+        val lo = RectF(cx - lw / 2f, up.bottom + gap, cx + lw / 2f, up.bottom + gap + lh)
+        val sw = d * 0.055f; val o = d * 0.03f; val rad = d * 0.035f
+        val dark = Color.argb(220, 20, 6, 4)
+        pFlat.style = Paint.Style.STROKE; pFlat.strokeJoin = Paint.Join.ROUND; pFlat.strokeCap = Paint.Cap.ROUND
+        for ((box, a) in listOf(lo to (if (single) 255 else 115), up to 255)) {
+            pFlat.strokeWidth = sw + 2f * o; pFlat.color = Color.argb(a * 220 / 255, 20, 6, 4)
+            c.drawRoundRect(box, rad, rad, pFlat)
+            pFlat.strokeWidth = sw; pFlat.color = Color.argb(a, Color.red(colour), Color.green(colour), Color.blue(colour))
+            c.drawRoundRect(box, rad, rad, pFlat)
+        }
+        // the arrow: up from the lower screen's middle into the upper one (One screen), or down from the upper into the lower (Two screens)
+        val from = if (single) up.centerY() - uh * 0.15f else lo.centerY() + lh * 0.15f
+        val to = if (single) lo.centerY() + lh * 0.12f else up.centerY() - uh * 0.12f
+        val head = d * 0.10f
+        val dir = if (to < from) -1f else 1f
+        val shaftEnd = to - dir * head * 0.8f
+        val arrow = Path().apply {
+            moveTo(cx, to); lineTo(cx - head, to - dir * head); lineTo(cx + head, to - dir * head); close()
+        }
+        pFlat.strokeWidth = d * 0.07f + 2f * o; pFlat.color = dark
+        c.drawLine(cx, from, cx, shaftEnd, pFlat)
+        pFlat.style = Paint.Style.FILL_AND_STROKE; pFlat.strokeWidth = 2f * o
+        c.drawPath(arrow, pFlat)
+        pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = d * 0.07f; pFlat.color = colour
+        c.drawLine(cx, from, cx, shaftEnd, pFlat)
+        pFlat.style = Paint.Style.FILL
+        c.drawPath(arrow, pFlat)
+        pFlat.strokeCap = Paint.Cap.BUTT; pFlat.strokeJoin = Paint.Join.MITER; pFlat.style = Paint.Style.FILL
+    }
+
+    /**
+     * single screen mode's HINT PLATE over the game (the top window's "hint" sub: "Controller back", "Tap the game for the controller",
+     * Home's pad-layer notes while Home's page is not drawn): the kit's dark plate with its bronze edge and the words in the body font,
+     * white with the kit's shadow, Tr'd here, laid by [singleHintFit] ([r] is [SINGLE_HINT_W] x [singleHintH] at the screen's scale)
+     */
+    fun singleHint(c: Canvas, r: RectF, text: String, k: Float = r.width() / SINGLE_HINT_W, textK: Float = 1f) {
+        val rad = SingleType.R * k                                   // the tidy pass: every plate's corner (was 14)
+        if (SingleVision.on) glass(c, r, SingleVision.Surface.SHEET, k = k)      // the vision (proposed): the sheet level, the ink edge
+        else {
+            pFlat.style = Paint.Style.FILL; pFlat.color = Color.argb(232, 13, 12, 14)
+            c.drawRoundRect(r, rad, rad, pFlat)
+            pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = 3f * k; pFlat.color = Theme.bronze
+            c.drawRoundRect(RectF(r).apply { inset(2f * k, 2f * k) }, rad, rad, pFlat)
+            pFlat.style = Paint.Style.FILL
+        }
+        val (lines, size) = singleHintFit(text, k, textK, r.width() - 40f * k)
+        val tp = bodyPaint(size, Color.WHITE).apply { textAlign = Paint.Align.CENTER }
+        val lh = size * SINGLE_HINT_LEAD
+        val y0 = r.centerY() - (lines.size - 1) * lh / 2f - (tp.ascent() + tp.descent()) / 2f
+        val maxW = r.width() - 40f * k
+        for ((i, l) in lines.withIndex()) c.drawText(fitEnd(l, tp, maxW), r.centerX(), y0 + i * lh, tp)
+    }
+
+    /** the hint plate's width and its heights for one line / two lines on a 1080-line screen (fork/TopWindow places it at y 216) */
+    const val SINGLE_HINT_W = 640f
+    const val SINGLE_HINT_H = 72f
+    const val SINGLE_HINT_H2 = 104f
+    /** a second line's step (x the text size) */
+    const val SINGLE_HINT_LEAD = 1.15f
+
+    /**
+     * THE HINT PLATE'S WORDS, LAID (the int/1533 review: Home's pad-layer notes - "La Barra de actitudes de WoW está en LT + RT: ..." -
+     * ran up to 759 px wide at the old one line's 14 px floor, cut at both ends in es / fr, and en only fitted at 15 to 18 px): [text]
+     * Tr'd, at the scale [k] (the screen's height / 1080), in the plate's 600 px - ONE line at 30 px down to 22, else TWO lines (the
+     * word break whose longer half is shortest) at 28 px down to the 14 px floor. The lines and the text size (px)
+     */
+    fun singleHintFit(text: String, k: Float, textK: Float = 1f, maxW: Float = (SINGLE_HINT_W - 40f) * k): Pair<List<String>, Float> {
+        val words = Tr.t(text)
+        // the layout editor (SingleLayout's hint text): every size of the fit x [textK]; the plate's own width ([maxW]) from its box
+        val tk = k * textK
+        // THE VISION (SingleVision: the type scale, no auto-fit): one size - the layout's step - on one line, else two at the gap nearest
+        // the middle, each cut with an ellipsis when it is still too long
+        if (SingleVision.on) {
+            val tp = bodyPaint(SingleType.BODY * tk, Color.WHITE)
+            val fit = { l: String -> CastFx.fit(l, maxW) { tp.measureText(it) } }
+            if (tp.measureText(words) <= maxW) return listOf(words) to tp.textSize
+            val gaps = words.indices.filter { words[it] == ' ' }
+            if (gaps.isEmpty()) return listOf(fit(words)) to tp.textSize
+            val at = gaps.minByOrNull { i -> maxOf(tp.measureText(words, 0, i), tp.measureText(words, i + 1, words.length)) }!!
+            return listOf(fit(words.substring(0, at)), fit(words.substring(at + 1))) to tp.textSize
+        }
+        // the tidy pass (SingleType): one line at the body size (was 30) down to the small one, two lines from the small size down
+        val tp = bodyPaint(SingleType.BODY * tk, Color.WHITE)
+        while (tp.measureText(words) > maxW && tp.textSize > SingleType.SMALL * tk) tp.textSize -= 1f
+        if (tp.measureText(words) <= maxW) return listOf(words) to tp.textSize
+        val gaps = words.indices.filter { words[it] == ' ' }
+        tp.textSize = SingleType.SMALL * tk
+        if (gaps.isEmpty()) {
+            while (tp.measureText(words) > maxW && tp.textSize > 14f * tk) tp.textSize -= 1f
+            return listOf(words) to tp.textSize
+        }
+        val at = gaps.minByOrNull { i -> maxOf(tp.measureText(words, 0, i), tp.measureText(words, i + 1, words.length)) }!!
+        val lines = listOf(words.substring(0, at), words.substring(at + 1))
+        while (lines.any { tp.measureText(it) > maxW } && tp.textSize > 14f * tk) tp.textSize -= 1f
+        return lines to tp.textSize
+    }
+    /** the plate's height for [text] at the scale [k]: one line's or two lines' (x [textK] when the layout's text is larger) */
+    fun singleHintH(text: String, k: Float, textK: Float = 1f, maxW: Float = (SINGLE_HINT_W - 40f) * k): Float =
+        (if (singleHintFit(text, k, textK, maxW).first.size > 1) SINGLE_HINT_H2 else SINGLE_HINT_H) * k * maxOf(1f, textK)
+
+    /** a pencil across [r] (Edit Home's badge pencil: the body, the ferrule, the sharpened tip and its lead), in [colour] with the dark
+     *  outline of the kit's marks (the power mark's) */
+    private fun pencilMark(c: Canvas, r: RectF, colour: Int) {
+        val d = minOf(r.width(), r.height())
+        val cx = r.centerX(); val cy = r.centerY()
+        val len = d * 0.62f; val th = d * 0.17f; val o = d * 0.035f
+        val sv = c.save()
+        c.rotate(-45f, cx, cy)
+        val body = Path()
+        body.moveTo(cx - len / 2f + th, cy - th / 2f); body.lineTo(cx + len / 2f, cy - th / 2f); body.lineTo(cx + len / 2f, cy + th / 2f)
+        body.lineTo(cx - len / 2f + th, cy + th / 2f); body.lineTo(cx - len / 2f, cy); body.close()
+        pFlat.style = Paint.Style.STROKE; pFlat.strokeJoin = Paint.Join.ROUND; pFlat.strokeWidth = o * 2f; pFlat.color = Color.argb(220, 20, 6, 4)
+        c.drawPath(body, pFlat)
+        pFlat.style = Paint.Style.FILL; pFlat.color = colour
+        c.drawPath(body, pFlat)
+        // the ferrule band and the bare wood of the tip, in the outline's dark; the lead's point
+        pFlat.color = Color.argb(220, 20, 6, 4)
+        c.drawRect(cx + len / 2f - th * 1.05f, cy - th / 2f, cx + len / 2f - th * 0.75f, cy + th / 2f, pFlat)
+        c.drawLine(cx - len / 2f + th, cy - th / 2f, cx - len / 2f + th, cy + th / 2f, pFlat.apply { strokeWidth = o; style = Paint.Style.STROKE })
+        pFlat.style = Paint.Style.FILL
+        c.drawCircle(cx - len / 2f + th * 0.22f, cy, th * 0.2f, pFlat)
+        pFlat.strokeJoin = Paint.Join.MITER
+        c.restoreToCount(sv)
     }
     private val POWER_GOLD = Color.rgb(255, 209, 0)           // the red square buttons' mark (square_exit's X)
 
@@ -5970,7 +6371,7 @@ object UiKit {
      * Close (A); [pressed] = [POWER_CANCEL] / [POWER_CLOSE] held, -1 none. [closing] non-null = the close is under way: that line and
      * the game's spinner instead of the buttons.
      */
-    fun pausePowerPrompt(c: Canvas, screen: RectF, context: String, closing: String? = null, pressed: Int = -1) {
+    fun pausePowerPrompt(c: Canvas, screen: RectF, context: String, closing: String? = null, pressed: Int = -1, closeNow: Boolean = false) {
         val k = minOf(screen.width() / 1240f, screen.height() / 1080f)
         pFlat.style = Paint.Style.FILL; pFlat.color = Color.argb(150, 0, 0, 0)
         c.drawRect(screen, pFlat)
@@ -5981,6 +6382,12 @@ object UiKit {
         val tw = box.width() - 120f * k
         c.drawText(fitEnd(Tr.t(if (closing != null) "Closing DS Forever" else "Close DS Forever?"), title, tw), box.centerX(), box.top + 96f * k, title)
         c.drawText(fitEnd(Tr.t(closing ?: context), line, tw), box.centerX(), box.top + 146f * k, line)
+        // issue 644: while the game saves first, the spinner on the left and Close now (A) where Close stood: the wait skipped
+        if (closing != null && closeNow) {
+            waitSpinner(c, cancel.centerX(), cancel.centerY(), 70f * k)
+            button(c, close, ExitNow.CLOSE_NOW, okGlyph(), if (pressed == POWER_CLOSE) Button.DOWN else Button.UP)
+            return
+        }
         if (closing != null) { waitSpinner(c, box.centerX(), cancel.centerY(), 70f * k); return }
         button(c, cancel, "Cancel", backGlyph(), if (pressed == POWER_CANCEL) Button.DOWN else Button.UP)
         button(c, close, "Close", okGlyph(), if (pressed == POWER_CLOSE) Button.DOWN else Button.UP)
@@ -6348,10 +6755,17 @@ object UiKit {
      * "role_tank", "mark_leader", "ready_yes" ...) or both (the mark left of the word's place).
      */
     fun playerLine(c: Canvas, r: RectF, status: String, name: String, colour: Int, line2: String, chosen: Boolean,
-                   word: String? = null, mark: String? = null, mark2: String? = null, nameMark: String? = null) {
+                   word: String? = null, mark: String? = null, mark2: String? = null, nameMark: String? = null, classFile: String? = null) {
         listLine(c, r, chosen)
         tex("status_$status")?.let { c.drawBitmap(it, null, RectF(r.left + 22f, r.centerY() - 15f, r.left + 52f, r.centerY() + 15f), pixel) }
         var right = r.right - 24f
+        // the friends screens (2026-12-11, the user: "look like the game's window"): the class's picture at the right end of a player
+        // who is in the game, as the game's friends list shows the character's class; the word and the marks stand left of it
+        if (classFile != null) classIcon(classFile)?.let {
+            val s = minOf(56f, r.height() - 36f)
+            c.drawBitmap(it, null, RectF(right - s, r.centerY() - s / 2f, right, r.centerY() + s / 2f), pBmp)
+            right -= s + 16f
+        }
         if (word != null && word.isNotEmpty()) {
             val pw = bodyPaint(23f, Theme.dim).apply { textAlign = Paint.Align.RIGHT }
             c.drawText(Tr.t(word), right, r.centerY() - (pw.ascent() + pw.descent()) / 2f, pw)
@@ -6367,14 +6781,31 @@ object UiKit {
         // Favorite, anchored to the name's right): 30 px (the game's 17 at our scale), 8 px after the name; the name gives up its room
         val nm = nameMark?.let { tex(it) }
         val shown = TextUtils.ellipsize(Tr.t(name), pn, if (nm != null) room - 38f else room, TextUtils.TruncateAt.END).toString()
-        c.drawText(Tr.t(shown), r.left + 68f, r.top + 34f - (pn.ascent() + pn.descent()) / 2f, pn)
+        val y1 = r.centerY() - 16f; val y2 = r.centerY() + 18f        // a 100 px row: 34 / 68 from its top, as before
+        c.drawText(Tr.t(shown), r.left + 68f, y1 - (pn.ascent() + pn.descent()) / 2f, pn)
         if (nm != null) {
             val x = r.left + 68f + pn.measureText(shown) + 8f
-            c.drawBitmap(nm, null, RectF(x, r.top + 34f - 15f, x + 30f, r.top + 34f + 15f), pBmp)
+            c.drawBitmap(nm, null, RectF(x, y1 - 15f, x + 30f, y1 + 15f), pBmp)
         }
         val p2 = bodyPaint(22f, Theme.dim)
         c.drawText(Tr.t(TextUtils.ellipsize(line2, p2, room, TextUtils.TruncateAt.END).toString()), r.left + 68f,
-            r.top + 68f - (p2.ascent() + p2.descent()) / 2f, p2)
+            y2 - (p2.ascent() + p2.descent()) / 2f, p2)
+    }
+
+    /**
+     * A SECTION HEAD of a player list over [r] (the game's friends list: its Online / Offline groups): the words in gold at the left,
+     * the count in grey after them, a thin rule to the right end.
+     */
+    fun listSection(c: Canvas, r: RectF, label: String, count: Int) {
+        val p = bodyPaint(24f, Theme.gold)
+        val cy = r.centerY() + 2f
+        val txt = Tr.t(label)
+        c.drawText(txt, r.left + 22f, cy - (p.ascent() + p.descent()) / 2f, p)
+        val x = r.left + 22f + p.measureText(txt) + 12f
+        val pc = bodyPaint(22f, Theme.dim)
+        c.drawText("$count", x, cy - (pc.ascent() + pc.descent()) / 2f, pc)
+        val x2 = x + pc.measureText("$count") + 16f
+        if (x2 < r.right - 20f) paneRule(c, x2, cy, r.right - 12f)
     }
 
     /**
@@ -6398,7 +6829,7 @@ object UiKit {
         val pl = bodyPaint(25f, Theme.gold)
         c.drawText(Tr.t(label), left + 8f, y - (pl.ascent() + pl.descent()) / 2f, pl)
         val pv = TextPaint(bodyPaint(25f, Color.WHITE))
-        val sl = StaticLayout.Builder.obtain(Tr.span(value), 0, Tr.span(value).length, pv, (right - left - 140f).toInt()).setLineSpacing(2f, 1f).build()
+        val sl = StaticLayout.Builder.obtain(Tr.span(value), 0, Tr.span(value).length, pv, (right - left - 140f).toInt().coerceAtLeast(1)).setLineSpacing(2f, 1f).build()
         c.save(); c.translate(left + 140f, y - 16f); sl.draw(c); c.restore()
         return y + 12f + maxOf(32f, sl.height.toFloat())
     }
@@ -6514,6 +6945,7 @@ object UiKit {
         val x = r.left + 8f; val y = r.centerY() - s / 2f
         framed(c, icon, x, y, s, dim = inert)
         val sq = RectF(x + 8f, y + 8f, x + s - 8f, y + s - 8f)
+        // [on] (Professions p28): a tracking the game has on (Find Herbs...), the game's own checked look on its book button
         if (on && !inert) checkedGlow(c, sq, orHilite = true)
         if (down && !inert) tex("focus_frame")?.let { c.drawBitmap(it, null, sq, pBmp) }
         if (chosen && !inert) slotFocus(c, sq)
@@ -6904,7 +7336,7 @@ object UiKit {
         listLine(c, RectF(r.left, r.top, r.right, r.bottom - 4f), chosen)
         val left = if (picture != null) r.left + 96f else r.left + 28f
         if (picture != null) c.drawBitmap(picture, null, RectF(r.left + 20f, r.top + 18f, r.left + 84f, r.top + 82f), pBmp)
-        val room = (r.right - 18f - left).toInt()
+        val room = (r.right - 18f - left).toInt().coerceAtLeast(1)
         val pt = TextPaint(bodyPaint(25f, colour))
         while (pt.measureText(title) > room && pt.textSize > 21f) pt.textSize -= 1f
         val sl = StaticLayout.Builder.obtain(Tr.span(title), 0, Tr.span(title).length, pt, room).setMaxLines(2)
@@ -7240,7 +7672,9 @@ object UiKit {
     fun tooltip(c: Canvas, x: Float, y: Float, w: Float, name: String, nameColour: Int, lines: List<TipLine>,
                 header: String? = null, alpha: Int = 255, scale: Float = 1f): RectF {
         val pad = 22f * scale
-        val tw = (w - 2f * pad).toInt()
+        // never a layout below 1 px wide (the 1549 crash: "Layout: -159 < 0" from a negative [w]); a box narrower than its padding
+        // draws its text cut, never throws
+        val tw = (w - 2f * pad).toInt().coerceAtLeast(1)
         val ph = bodyPaint(21f * scale, Color.rgb(128, 128, 128))
         val pn = TextPaint(bodyPaint(30f * scale, nameColour))
         val pl = TextPaint(bodyPaint(24f * scale))

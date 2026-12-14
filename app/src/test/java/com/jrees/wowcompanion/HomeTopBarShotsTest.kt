@@ -91,12 +91,14 @@ class HomeTopBarShotsTest {
         HomeSettings.init(app); Settings.init(app)
         HomeLayoutStore.character(null)
         HomeLayoutStore.set(layout)
+        HomeSettings.castBarCombat = CastStripModel.Combat.HIDE               // (edit tabs: Hide in combat - the default - is the In combat tab's bar Off)
         CastStripModel.Live.pos = 0f; CastStripModel.Live.side = null
         setField(PartyModel.live, "party", null)
         val holder = FrameLayout(app)
         val map = MapView(app); val cast = CastView(app) { }; val chat = ChatView(app) { }
         holder.addView(map); holder.addView(cast); holder.addView(chat)
         val home = HomeView(app, map, cast, chat) { }
+        home.pageZoomOn = false                                       // (edit tabs: this suite samples Home's own px; the zoom + tab row: EditTabsShotsTest)
         homes += home
         home.borrow()
         lay(home)
@@ -147,7 +149,8 @@ class HomeTopBarShotsTest {
         a.setCurrentFraction(k)
     }
     private fun touch(p: Page, action: Int, x: Float, y: Float, down: Long) {
-        val e = MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x, y, 0)
+        val q = p.home.screenOf(x, y)                                   // (edit tabs: the page zoomed under the tab row)
+        val e = MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, q[0], q[1], 0)
         p.home.dispatchTouchEvent(e); e.recycle()
     }
 
@@ -259,7 +262,9 @@ class HomeTopBarShotsTest {
         assertNull("lifted in edit mode: never clipped", strip(p).clipBounds)
         assertEquals(HomeEditView.Corner.FOOT_LEFT, home.editChrome.cornerOf(EditStop.CAST, b.getValue("STRIP")))
         shot(p, "05_lifted_above_chat")
-        assertNull("the top of the ladder", m.nextDock(EditStop.CAST, m.draft, -1, horizontal = false))
+        // fix/cast-glow: one more step up is Across at the top (full width), and that is the ladder's top
+        assertEquals("Up from above the chat: Across at the top", HomeLayout.CastDock.ACROSS_TOP, m.nextDock(EditStop.CAST, m.draft, -1, horizontal = false)?.cast)
+        assertNull("the top of the ladder", m.nextDock(EditStop.CAST, m.draft.copy(cast = HomeLayout.CastDock.ACROSS_TOP), -1, horizontal = false))
         home.editKey("PADDRIGHT"); settle()
         assertEquals("Right: the map's column, the edge kept", HomeLayout.CastDock.ABOVE_MAP, m.draft.cast)
         shot(p, "06_lifted_above_map")

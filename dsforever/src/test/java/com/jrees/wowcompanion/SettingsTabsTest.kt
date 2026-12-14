@@ -2,6 +2,7 @@ package com.jrees.wowcompanion
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,7 +53,8 @@ class SettingsTabsTest {
         // 2026-11-19: Reset (folds on its own) above Support the Project (a headless group, the page's last row)
         assertEquals(listOf("Look", "Account", "Help", "Reset", "Support"), SettingsTabs.groups(T.GENERAL).map { it.heading })
         // GitHub #43 cb3 (the user: "the tap to cast bar should get its own bottom screen section")
-        assertEquals(listOf("Home", "Tap-to-cast bar", "Map", "Chat"), SettingsTabs.groups(T.BOTTOM).map { it.heading })
+        // party sizing (the user's pick 2026-11-23: "Settings + Edit Home"): Party, the party list's tile, under Home
+        assertEquals(listOf("Home", "Party list", "Tap-to-cast bar", "Map", "Chat"), SettingsTabs.groups(T.BOTTOM).map { it.heading })
         // the layout editor (the user, 2026-11-16: "we need to make a way to basically edit the UI locations on the top screen from our UI
         // menu"; the design's pick): a first group "Layout" on Top screen
         assertEquals(listOf("Layout", "Your HUD", "Target", "Party", "Navigation", "Game windows"), SettingsTabs.groups(T.TOP).map { it.heading })
@@ -72,13 +74,17 @@ class SettingsTabsTest {
             G.LOOK to listOf("Theme", "Language", "Voice typing", "Swap screens", "Restart DS Forever"),     // 11-16: Voice typing     // #232: Swap screens (only with a second screen)
             // the user, 2026-11-14 ("build it"): Windows ID under Game account
             G.ACCOUNT to listOf("Battle.net login", "Game account", "Windows ID", "Browser login"),
+            // the user's pick 2026-11-23 ("Both (Recommended)"): the opt-in test graphics driver, its own group under Account
+            G.GRAPHICS to listOf("Graphics driver"),
             G.HELP to listOf("Problem report", "Reload game UI", "Status"),
             // 2026-11-19: Reset to defaults, four buttons; Support the Project last, under them
             G.RESET to listOf("Reset settings", "Reset layouts", "Reset skills", "Reset everything"),
             G.SUPPORT to listOf("Support the Project"),
             // the clock extras (the user's picks 2026-11-13, feat/item-cooldowns): one row each, before the toolbar
             G.HOME to listOf("Controller on Home", "Combat layout", "Swing timer", "Focused quest", "Hearthstone", "Class teleport", "Gold",
-                "Free bag slots", "Ammo", "DS WoW toolbar", "Spell rank badges", "Hold to talk", "On release"),   // feat/clock-extras-v2: Ammo; 11-16: hold to talk; 11-20: rank badges
+                "Free bag slots", "Ammo", "Pet happiness", "DS WoW toolbar", "Spell rank badges", "Hunter pet buffs", "Hold to talk", "On release"),   // feat/clock-extras-v2: Ammo; 11-16: hold to talk; 11-20: rank badges; feat/extras-polish: Pet happiness
+            // party sizing (the user, 2026-11-23): the party list's tile's two picks (one "Size in fights" since test 1523)
+            G.PARTY_LIST to listOf("Grows", "Size in fights"),
             G.CAST_BAR to listOf("Tap-to-cast bar", "Show in combat"),     // cb14 (D5b): the row renamed
             G.MAP to listOf("Minimap zoom outdoors", "Minimap zoom indoors", "World map"),
             G.CHAT to listOf("Message input"),
@@ -92,25 +98,28 @@ class SettingsTabsTest {
                 "Player frame", "Target frame", "Controller UI", "Buffs", "XP bar",
                 // hub61: the damage meter, the Cooldown Manager and its four parts
                 "Damage meter", "Cooldown Manager", "Essential", "Utility", "Buff icons", "Buff bars"),
-            G.BUTTONS to listOf("ABXY location", "Button glyphs", "B: pet recall"),       // 2026-11-18: B: pet recall (was Smart pet / B: pet follow), a pet class only
+            G.BUTTONS to listOf("ABXY location", "Button glyphs", "Hold time", "Cooldown numbers", "Tooltip at the reticle", "B: pet recall"),   // 2026-12-05: Cooldown numbers   // 2026-11-24: hold to cast's hold time       // 2026-11-18: B: pet recall (was Smart pet / B: pet follow), a pet class only
             G.WHEELS to listOf("Pause menu: open", "Pause menu: pick", "Start over game windows", "Item wheel: open", "Item wheel: pick", "Spell wheel: open",
                 "Spell wheel: pick", "Left class radial: open", "Left class radial: pick", "Right class radial: open", "Right class radial: pick"),
             G.SMART_Y to listOf("Smart Y"),
             G.COMBAT to listOf("Party mode", "Smart Res", "Start attack on hostile target", "Start the attack when a spell is cast", "Combat Auto Shot"),
             G.CARDS to ThirdPartyAddons.POLESTAR.rowWords() + ThirdPartyAddons.QUESTIE.rowWords() + ThirdPartyAddons.TOMTOM.rowWords() +
                 "Quest tracking" + ThirdPartyAddons.SPOKEN.rowWords() +
-                ThirdPartyAddons.MANNERS.rowWords() + ThirdPartyAddons.QUESTTRAIL.rowWords(),
+                ThirdPartyAddons.MANNERS.rowWords() + ThirdPartyAddons.SPARKLES.rowWords() + ThirdPartyAddons.SMART_GRAPHICS.rowWords() +
+                ThirdPartyAddons.LEVELSMITH.rowWords() + ThirdPartyAddons.QUESTTRAIL.rowWords(),
             G.VOICE to listOf("Voice: English · 60 MB", "Voice: English · 148 MB", "Voice: other languages · 60 MB", "Voice: other languages · 148 MB"),
             // the user, 2026-11-16: "maybe we just do an import addons button then?"; then "Import addons should be a single button at
             // the top of the list": the button is its own headless group, first; Imported keeps only the list (rows named by the add-ons)
             G.IMPORT to listOf("Import add-ons"),
             G.IMPORTED to emptyList<String>(),
-            G.FRAMES to listOf("Frame limit", "Lossless.dll", "Frame generation", "Multiplier", "Flow scale", "Performance mode", "Restart the game",
+            G.FRAMES to listOf("Frame limit", "Render size", "Lossless.dll", "Frame generation", "Multiplier", "Flow scale", "Performance mode", "Restart the game",
                 "Lighter mode", "Low-memory graphics", "Home map: full detail", "Map style when zoomed out", "Build in the background", "Progress", "Route data",
-                "Stream settings"))
+                "Stream settings",
+                // Sleep (the user's ruling 2026-12-05): its tile after Stream settings, the level and Custom's two timers
+                "Sleep", "Rested area", "Elsewhere"))
         for (g in G.values()) assertEquals(g.heading, want[g], B.values().filter { it.group == g }.flatMap { it.rows })
         // and each group's tab
-        val tabOf = mapOf(T.GENERAL to listOf(G.LOOK, G.ACCOUNT, G.HELP, G.RESET, G.SUPPORT), T.BOTTOM to listOf(G.HOME, G.CAST_BAR, G.MAP, G.CHAT),
+        val tabOf = mapOf(T.GENERAL to listOf(G.LOOK, G.ACCOUNT, G.GRAPHICS, G.HELP, G.RESET, G.SUPPORT), T.BOTTOM to listOf(G.HOME, G.PARTY_LIST, G.CAST_BAR, G.MAP, G.CHAT),
             T.TOP to listOf(G.LAYOUT, G.HUD, G.TARGET, G.PARTY, G.NAVIGATION, G.WINDOWS), T.CONTROLLER to listOf(G.BUTTONS, G.WHEELS, G.SMART_Y, G.COMBAT),
             T.ADDONS to listOf(G.IMPORT, G.CARDS, G.VOICE, G.IMPORTED), T.PERFORMANCE to listOf(G.FRAMES))
         for ((t, gs) in tabOf) assertEquals(t.label, gs, G.values().filter { it.tab == t })
@@ -168,6 +177,13 @@ class SettingsTabsTest {
             // the user, 2026-11-16 ("a pet class specific option where pressing B in the out of combat home menu basically stops the pet
             // attacking"): Controller > Buttons
             listOf("B: pet recall") +                   // 2026-11-18: B: pet recall (was Smart pet, its attack half gone)
+            // the user's pick 2026-11-24 (hold to cast, "At the hold time, Settings: 0.3/0.4/0.55 s"): Controller > Buttons
+            listOf("Hold time") +
+            // the user, 2026-12-05 ("We need to add a setting to show cooldown numbers on both the tap to cast bar and action bar"):
+            // Controller > Buttons, after Hold time (off by default)
+            listOf("Cooldown numbers") +
+            // issue 566 (the user's pick 2026-12-09, "Option, default ON"): Controller > Buttons, after Cooldown numbers
+            listOf("Tooltip at the reticle") +
             // the user's pick 2026-11-16 (voice to text): General > Look > Voice typing
             listOf("Voice typing") +
             // the user, 2026-11-16 ("we could make the per languege downloads part of the addons folder"): Add-ons > Voice
@@ -179,13 +195,27 @@ class SettingsTabsTest {
             // hub61 (the user, 2026-11-17: "DPS meters and also the cooldown manager"): Top screen > Game windows
             listOf("Damage meter", "Cooldown Manager", "Essential", "Utility", "Buff icons", "Buff bars") +
             // the user, 2026-11-18 (upstream v2.4.5's Browser login, opt-in): General > Account, under Windows ID
-            listOf("Browser login") +
+            listOf("Browser login") +              // 2026-11-24: Browser login's words, the start screen Menu's too
             // the user, 2026-11-19 ("a simple button at the bottom that says 'Support the Project'"): General > Help, last
             listOf("Support the Project") +
             // the user, 2026-11-19 ("reset to defaults buttons, split into four"): General > Reset
             listOf("Reset settings", "Reset layouts", "Reset skills", "Reset everything") +
             // the user, 2026-11-20 ("put that as a toggle in the settings, off by default"): Bottom screen > Home, after the toolbar
-            listOf("Spell rank badges")
+            listOf("Spell rank badges") +
+            // feat/party-pet-buffs (int/1549): Bottom screen > Home, after the rank badges (a hunter's pet buffs on Home's party rows)
+            listOf("Hunter pet buffs") +
+            // upstream v1.0.53: Performance > Frame limit's render size row (PR 615), and the three add-on cards after Manners
+            listOf("Render size", "Loot Sparkles", "Smart Graphics", "LevelSmith") +
+            // the user's pick 2026-11-23 ("Both (Recommended)"): General > Graphics > Graphics driver (Recommended / the test drivers)
+            listOf("Graphics driver") +
+            // feat/extras-polish (the user, 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"):
+            // Bottom screen > Home, the clock extras' new row after Ammo
+            listOf("Pet happiness") +
+            // party sizing (the user, 2026-11-23): Bottom screen > Party, the party list's picks (test 1523's two fight rows one row:
+            // "just consolidate that into one setting")
+            listOf("Grows", "Size in fights") +
+            // Sleep (the user's ruling 2026-12-05): Performance, after Stream settings
+            listOf("Sleep", "Rested area", "Elsewhere")
         val now = B.values().flatMap { it.rows }
         // split-hud (the user, 2026-11-17: "we need to split out the Buffs controller UI and XP bar"): one row is three
         val split = before - "Controller bars, buffs and XP" + listOf("Controller UI", "Buffs", "XP bar")
@@ -240,7 +270,7 @@ class SettingsTabsTest {
     @Test fun performanceIsOnTheRow() {
         assertTrue(T.PERFORMANCE in SettingsTabs.visible)
         assertEquals(T.PERFORMANCE, SettingsTabs.step(T.ADDONS, 1))
-        assertEquals(listOf(B.FRAMES, B.LIGHTER, B.INDOOR, B.STREAMING), SettingsTabs.blocks(T.PERFORMANCE))
+        assertEquals(listOf(B.FRAMES, B.LIGHTER, B.INDOOR, B.STREAMING, B.SLEEP), SettingsTabs.blocks(T.PERFORMANCE))
     }
 
     /** moving a row changes only the tab that draws it: the ids its taps go by and the hub columns are the ones they were */
@@ -261,7 +291,8 @@ class SettingsTabsTest {
 
     /** 1.0.9 Add-ons: every third-party add-on has its group there, its rows its own (title, modules, options) */
     @Test fun addOnsHaveTheirOwnGroups() {
-        val cards = listOf(B.ADDON_POLESTAR, B.ADDON_QUESTIE, B.ADDON_TOMTOM, B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS)
+        val cards = listOf(B.ADDON_POLESTAR, B.ADDON_QUESTIE, B.ADDON_TOMTOM, B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS,
+            B.ADDON_SPARKLES, B.ADDON_SMART_GRAPHICS, B.ADDON_LEVELSMITH)
         val shown = listOf(B.IMPORT) +                         // "a single button at the top of the list" (2026-11-16)
             cards +                                            // the picture cards (the beautify pass, 2026-11-17)
             B.IMPORTED                                         // the player's own imports (2026-11-16), last
@@ -269,7 +300,8 @@ class SettingsTabsTest {
         assertEquals(listOf(B.IMPORT, B.IMPORTED), SettingsTabs.viewBlocks(T.ADDONS))
         for (b in cards) { assertEquals(G.CARDS, b.group); assertEquals(SettingsTabs.Drawer.ADDONS, b.drawer) }
         for (a in ThirdPartyAddons.ALL) assertTrue(a.title, SettingsTabs.Block.values().any { SettingsTabs.addonOf(it) == a })
-        assertEquals(listOf("Spoken", "Spoken: Quests", "Spoken: Zones", "Spoken: Books", "Stop speech on B, Decline or close",
+        // Spoken 3.6+ (2026-11-27, PR 628): Zones is Places, Books is Readables, and Bosses
+        assertEquals(listOf("Spoken", "Spoken: Quests", "Spoken: Places", "Spoken: Readables", "Spoken: Bosses", "Stop speech on B, Decline or close",
             "Stop speech on Accept"), B.ADDON_SPOKEN.rows)
     }
 
@@ -289,7 +321,7 @@ class SettingsTabsTest {
             VoiceModels.offered = { true }
             // after Manners, before Imported (the player's own add-ons stay last: feat/addons-import)
             val bs = SettingsTabs.blocks(T.ADDONS)
-            assertEquals(listOf(B.ADDON_MANNERS, B.ADDON_VOICE, B.IMPORTED), bs.takeLast(3))
+            assertEquals(listOf(B.ADDON_LEVELSMITH, B.ADDON_VOICE, B.IMPORTED), bs.takeLast(3))
             assertEquals(listOf(G.CARDS, G.VOICE, G.IMPORTED), SettingsTabs.groups(T.ADDONS).takeLast(3))
             // Import and the cards (headless, 2026-11-17) open, and the first group with a heading: Voice (the user's "first open" pick)
             assertEquals(setOf(G.IMPORT, G.CARDS, G.VOICE), SettingsTabs.openOnShow(T.ADDONS))
@@ -354,14 +386,17 @@ class SettingsTabsTest {
         }
     }
 
-    @Test fun lAndRWrap() {
-        assertEquals(T.PERFORMANCE, SettingsTabs.step(T.GENERAL, -1))
-        assertEquals(T.GENERAL, SettingsTabs.step(T.PERFORMANCE, 1))
+    /** the user's pick 2026-11-25 ("Stop everywhere"): L / R and the row's Left / Right stop at the ends, as every other room's tabs */
+    @Test fun lAndRStopAtTheEnds() {
+        assertNull("L on the first tab: nothing", SettingsTabs.step(T.GENERAL, -1))
+        assertNull("R on the last tab: nothing", SettingsTabs.step(T.PERFORMANCE, 1))
         assertEquals(T.BOTTOM, SettingsTabs.step(T.GENERAL, 1))
         assertEquals(T.CONTROLLER, SettingsTabs.step(T.TOP, 1))
-        var t = T.GENERAL
-        repeat(SettingsTabs.visible.size) { t = SettingsTabs.step(t, 1) }
-        assertEquals(T.GENERAL, t)
+        assertEquals(T.ADDONS, SettingsTabs.step(T.PERFORMANCE, -1))
+        var t: SettingsTabs.Tab? = T.GENERAL
+        val seen = ArrayList<SettingsTabs.Tab>()
+        while (t != null) { seen += t; t = SettingsTabs.step(t, 1) }
+        assertEquals("R walks every visible tab once, then stops", SettingsTabs.visible, seen)
     }
 }
 

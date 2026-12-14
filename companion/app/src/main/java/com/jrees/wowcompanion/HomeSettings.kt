@@ -19,7 +19,7 @@ import org.json.JSONObject
  */
 object HomeSettings {
     private var prefs: SharedPreferences? = null
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     fun init(c: Context) {
         if (prefs == null) prefs = c.applicationContext.getSharedPreferences("home", Context.MODE_PRIVATE)
@@ -72,14 +72,22 @@ object HomeSettings {
      *  closes; the B and A glyphs show), false = HOLD (hold Up, aim, let the stick go; no glyphs) */
     /** the focused quest's card over the small map, MINIMIZED to its title line (the user, b124: "instead of the focused quest going
      *  to the quests tab, I wan it to "Minimize" the focused quest down to see more of the minimap. tapping it again should restore
-     *  its full size"); kept across restarts */
-    var questMin: Boolean
-        get() = prefs?.getBoolean("questMin", false) ?: false
+     *  its full size"); kept across restarts. THREE SIZES since r1556 (the user, 2026-12-02: "I HATE that I cant minimioze the quests
+     *  like I used to, give me a 3rd option to make it be able to only show the quest name"; the pick "Tap cycles all 3"): full ->
+     *  the name and its one line (ps7's minimized) -> the name only -> full. The old boolean "questMin" still reads (true = the one
+     *  line size) and is still written (folded or not) so an older build reads a fold it understands. ONE S / M / L SETTING (2026-12-03):
+     *  nothing writes it any more (the card's tap and Edit Home write HomeLayout.cardSize); a page that never chose a size reads it
+     *  (QuestCardSize.homeSize: folded = S, full = M) */
+    var questSize: QuestCardSize
+        get() = QuestCardSize.stored(prefs?.getString(KEY_QUEST_SIZE, null), prefs?.getBoolean(KEY_QUEST_MIN, false) ?: false)
         set(v) {
-            if (v == questMin) return
-            prefs?.edit()?.putBoolean("questMin", v)?.apply()
+            if (v == questSize) return
+            prefs?.edit()?.putString(KEY_QUEST_SIZE, v.name)?.putBoolean(KEY_QUEST_MIN, v != QuestCardSize.FULL)?.apply()
             for (l in listeners) l()
         }
+    const val KEY_QUEST_SIZE = "questSize"
+    /** the old fold (b124 - 1555): read once a "questSize" is missing; written alongside for an older build */
+    const val KEY_QUEST_MIN = "questMin"
 
     /**
      * WHERE HOME'S FOCUSED QUEST STANDS (the user 2026-10-09: "I want to have a home screen option to have the focused quest above the
@@ -177,6 +185,13 @@ object HomeSettings {
         set(v) { if (v != rankBadges) { prefs?.edit()?.putBoolean(KEY_RANK_BADGES, v)?.apply(); for (l in listeners) l() } }
     const val KEY_RANK_BADGES = "rankBadges"
 
+    /** the meter FOLDED to its head line after a fight (a tap on it, its menu's Folded row; the focused quest card's way), kept across
+     *  restarts, app-wide as the card's fold */
+    var meterMin: Boolean
+        get() = prefs?.getBoolean(KEY_METER_MIN, false) ?: false
+        set(v) { if (v != meterMin) { prefs?.edit()?.putBoolean(KEY_METER_MIN, v)?.apply(); for (l in listeners) l() } }
+    const val KEY_METER_MIN = "meterMin"
+
     /**
      * B: PET RECALL (the user, 2026-11-18: "I like the pet recall but I think we need to remove the pet smart attack, its obnoxious"; the
      * pick: ON by default for pet classes, a player's saved choice kept; PetRecall): PER CHARACTER ([who] = "Name-Realm",
@@ -253,12 +268,24 @@ object HomeSettings {
      * band GROWs (today's), keeps its rest SAME size, or stays at rest while the controls show on the TOP screen as the add-on's Wings
      * (TopCombatBar; CompanionHost sends the add-on's flag out of combat). The old key keeps Grow / Same size for an older build.
      */
+    /** (edit tabs, 2026-11-24: the In combat tab's Combat bars - the record's own field. The older routes' facades change the record as
+     *  they always did: a fight tab still a copy of the Out of combat places - Party mode's Combat bars still following In combat's -
+     *  follows them; Edit Home's tabs are the ones kept apart: HomeLayout.withTab) */
     var fightBand: HomeLayout.FightBand
         get() = layout.fight
         set(v) {
             if (v == fightBand) return
             prefs?.edit()?.putBoolean(KEY_COMBAT_GROW, v == HomeLayout.FightBand.GROW)?.apply()
             HomeLayoutStore.update { it.copy(fight = v) }
+        }
+    /** "CAST BAR IN FIGHTS" (the user's ruling 2026-11-23; with In fights = Top screen only): this character's cast bar and swing timer
+     *  in a Top-screen fight - across the top of the bottom screen (BOTTOM, the default) or the game's own on the top screen (TOP;
+     *  TopCombatBar.castWanted, CompanionHost sends the add-on's flag out of combat). The record's field: per character */
+    var fightCast: HomeLayout.FightCast
+        get() = layout.fightCast
+        set(v) {
+            if (v == fightCast) return
+            HomeLayoutStore.update { it.copy(fightCast = v) }
         }
 
     /** p-swing-timer (a player: "would rather turn this off"): the SWING line under the controller in a fight (batch 12: not the cast bar); true = shown (the
@@ -271,6 +298,17 @@ object HomeSettings {
             for (l in listeners) l()
         }
 
+    /** feat/app-wings (the user's pick 2026-12-05 "App draws both"): who draws the top screen's Wings with the controller on top - the
+     *  APP (the default: its own layer over the game, the band's pieces and one clock for both halves, TopWings) or the GAME ADD-ON
+     *  (ActionBar's Wings, as before). Display only; the add-on's Wings stay the fallback whatever is chosen */
+    var wingsBy: WingsHandoff.By
+        get() = prefs?.getString(KEY_WINGS_BY, null)?.let { s -> WingsHandoff.By.values().firstOrNull { it.name == s } } ?: WingsHandoff.By.APP
+        set(v) {
+            if (v == wingsBy) return
+            prefs?.edit()?.putString(KEY_WINGS_BY, v.name)?.apply()
+            for (l in listeners) l()
+        }
+
     /** GitHub #43 cb3: THE TAP-TO-CAST BAR's place (Settings > Bottom screen > Tap-to-cast bar; the user 2026-11-13: "left right or both
      *  ... or off by default"): OFF, LEFT (under the chat), RIGHT (under the minimap), BOTH. Never chosen: the old Home row's On
      *  ("castStrip" true) reads as LEFT, anything else OFF ([CastStripModel.sideOf]); the first change writes the new key and drops the old */
@@ -279,8 +317,12 @@ object HomeSettings {
         set(v) {
             if (v == castBarSide && prefs?.contains(KEY_CAST_SIDE) == true) return
             prefs?.edit()?.putString(KEY_CAST_SIDE, v.name)?.remove(KEY_CAST_STRIP)?.apply()
-            // an older route's screen side (Turn on = Both) means the dock under that column NOW (chat left or right)
-            if (!HomeLayoutStore.update { it.copy(cast = HomeLayout.dockOf(v, it.chatSide, keepTop = it.cast.top)) }) for (l in listeners) l()
+            // an older route's screen side (Turn on = Both) means the dock under that column NOW (chat left or right). EDIT TABS (2026-11-24:
+            // the one-time question's Yes and the Controller room's Turn on): the bar at that place on every tab that shows one - a fight
+            // tab with its own bar moves there; one with none keeps none unless its Controller room switch says on ("Show tap-to-cast" /
+            // "Bar in Party mode", the old keys: Show in combat Off by default - the 11-13 ruling's "hide in combat as the default"; Top
+            // screen always keeps it: "Always stay"); Off: off on every tab
+            if (!HomeLayoutStore.update { l -> barEverywhere(l, HomeLayout.dockOf(v, l.chatSide, keepTop = l.cast.top)) }) for (l in listeners) l()
         }
     /** movable Home: the bar's dock in words that follow the widgets (Off / Under or Above chat / Under or Above map / Across / Split) */
     var castDock: HomeLayout.CastDock
@@ -290,27 +332,74 @@ object HomeSettings {
             prefs?.edit()?.putString(KEY_CAST_SIDE, layout.copy(cast = v).castSide.name)?.remove(KEY_CAST_STRIP)?.apply()
             if (!HomeLayoutStore.update { it.copy(cast = v) }) for (l in listeners) l()
         }
+    /** EDIT TABS (the review): the bar has a place on some tab of this character's Home (Out of combat's, In combat's or Party mode's own).
+     *  "The bar is Off" - the Controller room's and the Spells bind box's veil with "Turn on" - means Off on EVERY tab: a bar laid only on
+     *  a fight tab (Edit Home's own layouts) is a bar the player fills and uses ([castBarSide] is the Out of combat tab's alone) */
+    val castBarOnAnyTab: Boolean get() = HomeTab.values().any { layout.own(it).places.cast != HomeLayout.CastDock.OFF }
     /** THE TAP-TO-CAST BAR IN A FIGHT (the user, 2026-11-13: "there should be a settings toggle to make them Hide/stay in combat"; the
      *  picks: its own section's row, "Hide in combat" by default): HIDE fades the bar out while Home shows a fight, STAY keeps it */
+    /** EDIT TABS (2026-11-24, the proposal's decision 5 A: the Controller room's "Show tap-to-cast" stays as a MIRROR): a facade on this
+     *  character's In combat tab - STAY = its bar is on (a place of its own), HIDE = Off there. Turning it on puts the bar back where the
+     *  Out of combat tab has it (under the chat when that tab has none). The old app-wide key is still written (an older build reads it;
+     *  the tabs' migration read it once: HomeTabsMigration) */
     var castBarCombat: CastStripModel.Combat
-        get() = CastStripModel.combatOf(prefs?.getString(KEY_CAST_COMBAT, null))
+        get() = if (prefs == null) CastStripModel.Combat.HIDE
+            else CastStripModel.combatFor(layout.own(HomeTab.COMBAT).places.cast != HomeLayout.CastDock.OFF)
         set(v) {
-            if (v == castBarCombat && prefs?.contains(KEY_CAST_COMBAT) == true) return
+            if (v == castBarCombat && prefs?.getString(KEY_CAST_COMBAT, null) == v.name) return
             prefs?.edit()?.putString(KEY_CAST_COMBAT, v.name)?.apply()
-            for (l in listeners) l()
+            if (!tabBar(HomeTab.COMBAT, v == CastStripModel.Combat.STAY)) for (l in listeners) l()
         }
+    /** [l] with its bar at [d] on every tab that shows one ([castBarSide]) */
+    private fun barEverywhere(l: HomeLayout, d: HomeLayout.CastDock): HomeLayout {
+        if (d == HomeLayout.CastDock.OFF) return l.castEverywhere(d)
+        fun on(t: HomeTab): Boolean = l.own(t).places.cast != HomeLayout.CastDock.OFF || (l.cast == HomeLayout.CastDock.OFF && when (t) {
+            HomeTab.COMBAT -> CastStripModel.combatOf(prefs?.getString(KEY_CAST_COMBAT, null)) == CastStripModel.Combat.STAY ||
+                l.fight == HomeLayout.FightBand.TOP
+            HomeTab.PARTY -> prefs?.getBoolean(KEY_CAST_PARTY, true) ?: true
+            HomeTab.OUT -> true
+        })
+        // RULING B (the user's pick 2026-11-25, "Keep my pick here too"): a Party mode bar of its own (set on its tab: partyPicked) stays
+        // where it was put - Settings' bar to another place never carries it along (a following one moves with Out of combat's; Off: [castEverywhere])
+        fun kept(t: HomeTab): Boolean = t == HomeTab.PARTY && l.partyPicked && l.partyTab?.let { it.cast != HomeLayout.CastDock.OFF } == true
+        // (Out of combat first: a fight tab still its copy reads its other places from it - only the bar's place changed there)
+        return HomeTab.values().fold(l) { r, t ->
+            if (kept(t)) r
+            else r.withOwn(t, r.own(t).let { it.copy(places = it.places.copy(cast = if (t == HomeTab.OUT || on(t)) d else HomeLayout.CastDock.OFF)) })
+        }
+    }
+    /** tab [t]'s bar on (at the Out of combat tab's place, else under the chat) or Off, nothing else of any tab changed; true = the
+     *  record changed */
+    private fun tabBar(t: HomeTab, on: Boolean): Boolean = HomeLayoutStore.update { l ->
+        val own = l.own(t)
+        val want = if (!on) HomeLayout.CastDock.OFF
+            else own.places.cast.takeIf { it != HomeLayout.CastDock.OFF } ?: l.cast.takeIf { it != HomeLayout.CastDock.OFF }
+                ?: HomeLayout.CastDock.UNDER_CHAT
+        if (own.places.cast == want) l else l.withOwn(t, own.copy(places = own.places.copy(cast = want)))
+    }
     /** cb15 BAR IN PARTY MODE (the user, 2026-11-20, the Controller room's Option C): while Party mode is on the tap-to-cast bar shows, in
      *  fights too, whatever [castBarCombat] says (party heals stay reachable), and its Party mode layer is armed; on by default. The
      *  Controller room's Party mode chip writes it; the add-on is told (padtab 39, 38 then 2 / 3) and keeps a copy (castBarPShow) */
+    /** EDIT TABS (2026-11-24): the Controller room's "Bar in Party mode" stays as a MIRROR of this character's Party mode tab - on = its
+     *  bar has a place, off = Off there (turned on: back where the Out of combat tab has it); the old key still written */
     var castBarPartyShow: Boolean
-        get() = prefs?.getBoolean(KEY_CAST_PARTY, true) ?: true
-        set(v) { if (v != castBarPartyShow) { prefs?.edit()?.putBoolean(KEY_CAST_PARTY, v)?.apply(); for (l in listeners) l() } }
+        get() = prefs == null || layout.own(HomeTab.PARTY).places.cast != HomeLayout.CastDock.OFF
+        set(v) {
+            if (v == castBarPartyShow && prefs?.contains(KEY_CAST_PARTY) == true && prefs?.getBoolean(KEY_CAST_PARTY, true) == v) return
+            prefs?.edit()?.putBoolean(KEY_CAST_PARTY, v)?.apply()
+            if (!tabBar(HomeTab.PARTY, v)) for (l in listeners) l()
+        }
     /** THE ONE-TIME "TRY THE TAP-TO-CAST BAR?" QUESTION (the user, 2026-11-13: "For this new install, I want it to have a one time pop
      *  up asking people if they want to try the new touch input bar"): true once it was answered (or never owed); app-wide, per
      *  install. [CastBarAsk] decides; the host shows it on Home */
     var castBarAsked: Boolean
         get() = prefs?.getBoolean(KEY_CAST_ASKED, false) ?: false
         set(v) { if (v != castBarAsked) prefs?.edit()?.putBoolean(KEY_CAST_ASKED, v)?.apply() }
+    /** cb23 (the user's pick 2026-12-08, "One-time hint"): the tap-to-cast bar's "Hold a skill to edit" note was shown (the first + ever,
+     *  Home's bar or the corner's): never again */
+    var castEditHinted: Boolean
+        get() = prefs?.getBoolean(KEY_CAST_EDIT_HINT, false) ?: false
+        set(v) { if (v != castEditHinted) prefs?.edit()?.putBoolean(KEY_CAST_EDIT_HINT, v)?.apply() }
     /** the player has set the bar's side in Settings at least once (or the old Home row's On): their own choice, nothing to ask */
     val castBarChosen: Boolean
         get() = prefs?.let { it.contains(KEY_CAST_SIDE) || it.contains(KEY_CAST_STRIP) } ?: false
@@ -332,8 +421,13 @@ object HomeSettings {
     var clockAmmo: Boolean
         get() = prefs?.getBoolean(KEY_CLOCK_AMMO, true) ?: true
         set(v) { if (v != clockAmmo) { prefs?.edit()?.putBoolean(KEY_CLOCK_AMMO, v)?.apply(); for (l in listeners) l() } }
+    /** feat/extras-polish (the user, 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"): the pet's
+     *  happiness face in the row (shown only while a pet with happiness is out: a hunter's); on by default, as the HUD's face was */
+    var clockPet: Boolean
+        get() = prefs?.getBoolean(KEY_CLOCK_PET, true) ?: true
+        set(v) { if (v != clockPet) { prefs?.edit()?.putBoolean(KEY_CLOCK_PET, v)?.apply(); for (l in listeners) l() } }
 
-    fun onChange(l: () -> Unit) { listeners.add(l) }
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
     /** a reset (ResetRun) removed saved values: every listener reads them again */
     fun resetDone(layouts: Boolean = false) { HomeLayoutStore.resetDone(layouts); for (l in listeners) l() }
 
@@ -342,6 +436,7 @@ object HomeSettings {
     private const val KEY_CAST_SIDE = "castBarSide"
     private const val KEY_CAST_COMBAT = "castBarCombat"
     private const val KEY_CAST_ASKED = "castBarAsked"
+    private const val KEY_CAST_EDIT_HINT = "castEditHinted"
     private const val KEY_CAST_PARTY = "castBarPartyShow"
     private const val KEY = "rest"
     private const val KEY_CLOCK_HEARTH = "clockHearth"
@@ -349,8 +444,10 @@ object HomeSettings {
     private const val KEY_CLOCK_GOLD = "clockGold"
     private const val KEY_CLOCK_BAGS = "clockBags"
     private const val KEY_CLOCK_AMMO = "clockAmmo"
+    private const val KEY_CLOCK_PET = "clockPet"
     private const val KEY_COMBAT_GROW = "combatGrow"
     private const val KEY_SWING = "swingTimer"
+    private const val KEY_WINGS_BY = "wingsBy"
     private const val KEY_PAUSE_TAP = "pauseTap"
     private const val KEY_PAUSE_PICK = "pausePickA"
     private const val KEY_PICK = "radialPickA"
@@ -369,8 +466,8 @@ object GameBars {
     var stanceTitle: String? = null; private set
     var pet: String? = null; private set
     var petTitle: String? = null; private set
-    private val listeners = ArrayList<() -> Unit>()
-    fun onChange(l: () -> Unit) { listeners.add(l) }
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
     fun note(st: JSONObject?, ps: JSONObject?) {
         fun word(o: JSONObject?) = o?.optString("n", "")?.takeIf { it.isNotEmpty() } ?: o?.optInt("v", 0)?.takeIf { it > 0 }?.let { "Setting $it" }
         fun title(o: JSONObject?) = o?.optString("t", "")?.takeIf { it.isNotEmpty() }
@@ -392,10 +489,10 @@ object HomeAttackSwitch {
         private set
     /** the pad of the latest quests document (HomeView), where the `spells` row's cells are */
     var pad: JSONObject? = null
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
-    fun onChange(l: () -> Unit) { listeners.add(l) }
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
 
     /** every padmap (HomeView.onPadMap): the switch follows the add-on's word */
     fun note(map: PadMapModel.Map) {
@@ -434,10 +531,10 @@ object HomeLootSwitch {
         private set
     /** the pad of the latest interact document that carried one (else Home's quests pad: the same shared grid) */
     private var pad: JSONObject? = null
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
-    fun onChange(l: () -> Unit) { listeners.add(l) }
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
 
     /** every interact document (CompanionHost): the row follows the add-on's word */
     fun note(msg: JSONObject) {
@@ -478,10 +575,10 @@ object CompassSwitch {
     var state: State? = null
         private set
     private var pad: JSONObject? = null
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
-    fun onChange(l: () -> Unit) { listeners.add(l) }
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
 
     /** every interact document (CompanionHost): the row follows the add-on's word */
     fun note(msg: JSONObject) {
@@ -529,10 +626,10 @@ object RingsSwitch {
     var state: State? = null
         private set
     private var pad: JSONObject? = null
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
-    fun onChange(l: () -> Unit) { listeners.add(l) }
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
 
     fun note(msg: JSONObject) {
         msg.optJSONObject("pad")?.let { pad = it }
@@ -568,10 +665,10 @@ object TipsSwitch {
     var state: State? = null
         private set
     private var pad: JSONObject? = null
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
-    fun onChange(l: () -> Unit) { listeners.add(l) }
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
 
     fun note(msg: JSONObject) {
         msg.optJSONObject("pad")?.let { pad = it }
@@ -631,10 +728,10 @@ class HomeSettingsSection(context: Context,
 
     init {
         // hold to talk's "On release" row comes and goes with its switch: the section's height may change
-        HomeSettings.onChange { post { requestLayout(); invalidate() } }
+        context.atHostEnd(HomeSettings.onChange { post { requestLayout(); invalidate() } })
         // the attack switch appears / its words change: the section's height may change too
-        HomeAttackSwitch.onChange { post { requestLayout(); invalidate() } }
-        GameBars.onChange { post { requestLayout(); invalidate() } }               // f-class-radial: the rows appear / change
+        context.atHostEnd(HomeAttackSwitch.onChange { post { requestLayout(); invalidate() } })
+        context.atHostEnd(GameBars.onChange { post { requestLayout(); invalidate() } })               // f-class-radial: the rows appear / change
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
@@ -678,6 +775,19 @@ class HomeSettingsSection(context: Context,
             listOf("Grow", "Same size", "Top screen"), HomeLayout.FightBand.values().indexOf(HomeSettings.fightBand),
             listOf({ HomeSettings.fightBand = HomeLayout.FightBand.GROW }, { HomeSettings.fightBand = HomeLayout.FightBand.SAME },
                 { HomeSettings.fightBand = HomeLayout.FightBand.TOP }))
+        // the user's ruling 2026-11-23: with Top screen, where the cast bar and the swing timer go in the fight (feat/top-castbar, the
+        // user 2026-11-24: Top screen = our own bar above the HUD in the takeover, the swing with it; other casts stay on this screen)
+        if (HomeSettings.fightBand == HomeLayout.FightBand.TOP)
+            y = row(c, y + GAP, "Cast bar in fights", listOf("With the controller on top: the cast bar and swing timer in fights.",
+                "Top screen puts both above your HUD. Other casts stay here."),
+                listOf("Bottom screen", "Top screen"), HomeLayout.FightCast.values().indexOf(HomeSettings.fightCast),
+                listOf({ HomeSettings.fightCast = HomeLayout.FightCast.BOTTOM }, { HomeSettings.fightCast = HomeLayout.FightCast.TOP }))
+        // feat/app-wings: with Top screen, who draws the top half (the app's layer, or the add-on's Wings as before)
+        if (HomeSettings.fightBand == HomeLayout.FightBand.TOP)
+            y = row(c, y + GAP, "Top bar drawn by", listOf("With the controller on top: who draws it on the game screen.",
+                "App matches this screen and slides as one. Game add-on is the old look."),
+                WingsHandoff.WORDS, WingsHandoff.By.values().indexOf(HomeSettings.wingsBy),
+                listOf({ HomeSettings.wingsBy = WingsHandoff.By.APP }, { HomeSettings.wingsBy = WingsHandoff.By.ADDON }))
         // p-swing-timer: the swing line under the controller in a fight (batch 12: the cast bar is not this setting)
         y = row(c, y + GAP, "Swing timer", listOf("The swing line under the controller in a fight. The cast bar stays."),
             listOf("On", "Off"), if (HomeSettings.swingTimer) 0 else 1,
@@ -718,6 +828,8 @@ class HomeSettingsSection(context: Context,
             listOf({ HomeSettings.clockBags = true }, { HomeSettings.clockBags = false }))
         y = row(c, y + GAP, "Ammo", listOf("In the row under the clock."), listOf("On", "Off"), if (HomeSettings.clockAmmo) 0 else 1,
             listOf({ HomeSettings.clockAmmo = true }, { HomeSettings.clockAmmo = false }))
+        y = row(c, y + GAP, "Pet happiness", listOf("In the row under the clock, with a hunter's pet."), listOf("On", "Off"),
+            if (HomeSettings.clockPet) 0 else 1, listOf({ HomeSettings.clockPet = true }, { HomeSettings.clockPet = false }))
         // START ATTACK ON CAST (Spells' m13): Off / On, from the add-on's word (null = an older add-on: no row); its notes under it
         HomeAttackSwitch.state?.let { s ->
             y = row(c, y + GAP, "Start the attack when a spell is cast",
@@ -819,5 +931,80 @@ class HomeSettingsSection(context: Context,
         private const val SEG_PAD = 36f
         private const val SEG_MIN_W = 120f
         private const val SLOP = 16f
+    }
+}
+
+/**
+ * HOME'S QUEST CARD SIZES (r1556; the user, 2026-12-02: "give me a 3rd option to make it be able to only show the quest name"; the pick
+ * "Tap cycles all 3"): [FULL] = every objective, [LINE] = the title row and its one kept line (ps7's minimized, UiKit.keptLine),
+ * [NAME] = the title row only. Since the merge into ONE S / M / L setting (2026-12-03) this is the card's LOOK and the old fold's stored
+ * value ([stored]: read to migrate a record that never chose a size, [homeSize]); the merge lost the name look, and fix/card-three-looks
+ * (2026-12-06) brought the tap's three looks back as each page's own (HomeLayout.cardLook, [homeLook], [tap]), L kept. Pure.
+ */
+enum class QuestCardSize(val word: String) {
+    FULL("Full"), LINE("One line"), NAME("Name");
+
+    /** UiKit.questCard / questCardHeight's collapsed and keepLine for this size at rest */
+    val collapsed: Boolean get() = this != FULL
+    val keepLine: Boolean get() = this == LINE
+    /** the card's tap on Home (fix/card-three-looks): the name -> one line -> all details -> the name */
+    val next: QuestCardSize get() = when (this) { NAME -> LINE; LINE -> FULL; FULL -> NAME }
+
+    /**
+     * How the card DRAWS in a box [h] tall while it is this size (the box eases between the sizes' heights): [lineH] = the one line
+     * size's height, [nameH] = the name size's. A box taller than this size's own height is still shrinking (or the card growing into a
+     * bigger size draws that size): the bigger look, its extra lines fading with the room they have (UiKit's lineAlpha), so no half line
+     * peeks. At rest each size draws its own look (the name size never its one line: the kit's fade would leave a ghost of it)
+     */
+    fun look(h: Float, lineH: Float, nameH: Float): QuestCardSize = when (this) {
+        FULL -> FULL
+        LINE -> if (h <= lineH + 0.5f) LINE else FULL
+        NAME -> if (h <= nameH + 0.5f) NAME else if (h <= lineH + 0.5f) LINE else FULL
+    }
+
+    companion object {
+        /** the stored size: "questSize" when it is a size, else the old fold ([oldMin] true = today's one line size, else full) */
+        fun stored(name: String?, oldMin: Boolean): QuestCardSize =
+            values().firstOrNull { it.name == name } ?: if (oldMin) LINE else FULL
+
+        /**
+         * ONE S / M / L SETTING (the user's pick 2026-12-03: "One S / M / L setting" - Size and the old tap fold merged): the card's size
+         * on Home from the page's [set] (HomeLayout.cardSize) and, while it was never chosen (null), the old fold [fold] (this enum, the
+         * "questSize" / "questMin" prefs before the merge): folded (one line or the name) = S, full = M. A size once chosen stays
+         */
+        fun homeSize(set: HomeLayout.ModSize?, fold: QuestCardSize): HomeLayout.ModSize =
+            set ?: if (fold == FULL) HomeLayout.ModSize.M else HomeLayout.ModSize.S
+        /** the card's look at [size] with no look of its own: S = the name and its next step (the one line), M and L = every objective
+         *  (a stored S / M reads as it looked before the three looks came back: [homeLook]) */
+        fun shown(size: HomeLayout.ModSize): QuestCardSize = if (size == HomeLayout.ModSize.S) LINE else FULL
+        /** the size a [look] is written beside (an older build reads the size alone): the name and the one line S, all details M */
+        fun sizeOf(look: QuestCardSize): HomeLayout.ModSize = if (look == FULL) HomeLayout.ModSize.M else HomeLayout.ModSize.S
+
+        /**
+         * THE THREE LOOKS ON A TAP (fix/card-three-looks; the user, 2026-12-06: "it should have the 3 settings the no line single line or
+         * all details on taps"): the card's look on Home from the page's size [size] (HomeLayout.cardSize), its tapped look [look]
+         * (HomeLayout.cardLook) and the old fold [fold] (a page that never chose a size, [homeSize]). L = all details in the bigger type
+         * (a tap keeps it). Otherwise the tapped look - while it still fits the size beside it (the name or the one line at S, all details
+         * at M: Edit Home's size row moves the size alone, so S from all details is the one line, M is all details, and S again finds a
+         * kept name); with no look (every record before this): the size's own ([shown]: a stored S the one line, M all details)
+         */
+        fun homeLook(size: HomeLayout.ModSize?, look: QuestCardSize?, fold: QuestCardSize): QuestCardSize {
+            val z = homeSize(size, fold)
+            if (z == HomeLayout.ModSize.L) return FULL
+            return look?.takeIf { sizeOf(it) == z } ?: shown(z)
+        }
+        /** [homeLook] of tab page [page] */
+        fun homeLook(page: HomeLayout, fold: QuestCardSize): QuestCardSize = homeLook(page.cardSize, page.cardLook, fold)
+        /** L's bigger type over Home's own scale (UiKit.CARD_HOME_SCALE) */
+        const val L_TYPE = 1.2f
+        /** the card's type scale on Home at [size] */
+        fun scale(size: HomeLayout.ModSize): Float = UiKit.CARD_HOME_SCALE * (if (size == HomeLayout.ModSize.L) L_TYPE else 1f)
+        /** the card's tap on Home on tab page [page]: the next look ([next]: the name -> one line -> all details -> the name), written as
+         *  the page's look and the size beside it ([sizeOf]); at L the page as it is (a picked L is kept: only Edit Home changes it) */
+        fun tap(page: HomeLayout, fold: QuestCardSize): HomeLayout {
+            if (homeSize(page.cardSize, fold) == HomeLayout.ModSize.L) return page
+            val to = homeLook(page, fold).next
+            return page.copy(cardSize = sizeOf(to), cardLook = to)
+        }
     }
 }

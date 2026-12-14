@@ -12,12 +12,15 @@ package com.jrees.wowcompanion
  *  WowCompanionSpellsDB  SKILLS  (per char) faceBy, fightBy, formFightBy, cmdBy, binds, stickBy, attackBy, ccOff, lowPickBy, smartOn,
  *                                 smartBuffs, partyBy, radialPins, sradials (+ the legacy sradial it is rebuilt from), castBar,
  *                                 castBarFight (cb14: the tap-to-cast bar's in-combat layer, next to castBar), castBarParty (cb15: its
- *                                 Party mode layer, the user's Option C, 2026-11-20)
+ *                                 Party mode layer, the user's Option C, 2026-11-20), alertBy (m230: the skill alert's looks, per place)
  *                        LAYOUTS (per char) dpad (the DS WoW toolbar; back to its default ON, never "not asked": the prompt stays answered),
  *                                 rbm (movable Home, PadMap m178: the toolbar's mirror bit; a reset = Left is the chat again, mirror 0),
  *                                 ctop (movable Home phase 3, PadMap m179: the top-screen combat bar's flag; a reset = off, the band grows)
- *                        NEVER   formSlotsBy, smartModel, cdLearn, petSpellBy, petDeadBy (learned / remembered game facts); dpadZL,
- *                                 srGone, srBy, srMacros, genUse, fix181, keyProbe, aclOurs, aclReset1 (one-time clean-ups / probes: a
+ *                                 ctcb (PadMap m187: "Cast bar in fights: Top screen"; a reset = Bottom screen)
+ *                                 ctsw (PadMap m190: the swing with our top cast bar; a reset = on)
+ *                        NEVER   formSlotsBy, smartModel, cdLearn, petSpellBy, petDeadBy, petSeenBy, petNoneBy (PadMap m210 / m211)
+ *                                 (learned / remembered game facts); dpadZL,
+ *                                 srGone, srBy, srMacros, genUse, fix181, keyProbe, aclOurs, aclReset1, holdGuide, holdN, padGlyphs (one-time clean-ups / probes / the app's copies: a
  *                                 reset would run them again); faceSwap, faceCd, combatFace (crash recovery / learned, never synced);
  *                                 macroRoom (the Macros room's last tab); attack (legacy shared record); padLayout, startOver, castBarTab,
  *                                 castBarShow (cb14: the add-on's copy of castBarCombat, home LAYOUTS), castBarPShow (cb15: the add-on's
@@ -25,28 +28,31 @@ package com.jrees.wowcompanion
  *                                 (the add-on's copies of app settings: the app tells them again from its own setting)
  *  WowCompanionDB        LAYOUTS (per char) lay, hubSw, hubLy, meters, prdY, prdS, prdW (the top screen remembers your look: the layout
  *                                 editor's pieces incl. the party block, the switch taps, the layout mask + cast bar hide, the meters, the HUD)
- *                        SKILLS  (per char) bagBinds (items on controller chords)
+ *                        SKILLS  (per char) bagBinds (items on controller chords), profFav (Professions p29: the recipes marked as
+ *                                 favorites, per profession; the player's own picks, as radialPins)
  *                        SETTINGS (account) compass, hideTips, aggroRings, lootTop (Top screen switches kept by the add-on)
- *                        NEVER   pqol, pskip (Polestar); psOwnHide (which character's Polestar hide is ours to hand back: a reset must
- *                                 not drop the record and leave Polestar hidden); npEnemies, npFriends, npFriendsOff, npFriendsSet (the
- *                                 player's OWN nameplate
- *                                 values the add-on put aside: it gives them back itself when its plate switches go off); routeWp, chatTop,
+ *                        NEVER   pqol, pskip, psOwnHide (Polestar; psOwnHide = Hub hub92: the add-on hands back the hide it made
+ *                                 itself, at Off / logout / its reset hook, so the record must outlive a store reset);
+ *                                 npEnemies, npFriends, npFriendsOff, npFriendsSet (the player's OWN nameplate values the add-on put
+ *                                 aside: it gives them back itself when its plate switches go off); routeWp, chatTop,
  *                                 compassCal, compassCam (an experiment), layV, prdYv, prdCurve, camProbe, calProbe, qtDefaults,
  *                                 chatStyleSet2, cursorSoftSet (one-time moves, probes, calibrations: a reset would run them again)
  *
  * APP PREFERENCES (SharedPreferences files)
- *  settings     SETTINGS lighterMode, lowMemGraphics, vramCap (#56), homeMapFull, homeMapTerrain, indoorBuild, swapScreens, voiceTyping,
- *                        voiceLanguage (#477), minimapYd, minimapIndoorYd, worldMapFog, avoidDanger, chatDefaultInput, theme
- *               NEVER    browserLogin, windowsId (+ windowsIdRan*), gameAccountAsk, gameAccountPick (the sign-in), polestarGuide, polestarOffBoot,
+ *  settings     SETTINGS lighterMode, lowMemGraphics, vramCap (#56), pageOut, homeMapFull, homeMapTerrain, indoorBuild, swapScreens, voiceTyping,
+ *                        voiceLanguage (#477), minimapYd, minimapIndoorYd, worldMapFog, avoidDanger, chatDefaultInput, theme,
+ *                        graphicsDriver (an opt-in test driver: back to Recommended), renderSize (back to the default 720p)
+ *               NEVER    browserLogin, windowsId (+ windowsIdRan*), graphicsDriverRan, gameAccountAsk, gameAccountPick, gameAccountHandover (the sign-in), polestarGuide, polestarOffBoot,
  *                        questTracking* (Polestar), theme_custom (the player's own made theme: Classic comes back, the made one stays),
- *                        swapScreensFails, settingsTab, the migration marks
- *  framegen     SETTINGS enabled, multiplier, flowScale, performance, fpsLimitContainer, fpsLimitAsk   NEVER migration flags / before-state
+ *                        swapScreensFails, settingsTab, resampleAsk, resampleOurs (FidelityFX: Config.wtf's own state), the migration marks
+ *  framegen     SETTINGS enabled, multiplier, flowScale, performance, fpsLimitContainer, fpsLimitAsk, fpsLimitKeepSg
+ *               NEVER    fpsLimit108, fpsLimitNote, fpsLimit60, defaults30x2Ext2, defaults30x2Ext2Before (Ext's 30 FPS preset marks)
  *  gameui       SETTINGS mode.<element>, sw.pmode, castbar.hide   LAYOUTS (per char) sw.<part>.<who>, hud.<who>, prdy./prdw./prds.<who>,
  *                        mt.<part>.<who>
  *  cast         SETTINGS buttonLayout, abxyLocation
- *  home         SETTINGS pauseOverGame, rankBadges   LAYOUTS (app-wide: Home has no per-character store) rest, questMin, questOverMap, combatGrow,
+ *  home         SETTINGS pauseOverGame, rankBadges   LAYOUTS (app-wide: Home has no per-character store) rest, questMin, questSize, questOverMap, combatGrow,
  *                        swingTimer, castBarSide, castStrip, castBarCombat, castBarPartyShow (Bar in Party mode), clockHearth,
- *                        clockTeleport, clockGold, clockBags, clockAmmo,
+ *                        clockTeleport, clockGold, clockBags, clockAmmo, clockPet, meterMin (the damage meter's fold; its presence is the record's: HomeLayout.mods),
  *                        and the wheels' open / pick: radialTap, radialPickA, spellTap, spellPickA, classTapL, classPickAL, classTapR,
  *                        classPickAR, pauseTap, pausePickA; movable Home (SPEC section 9): per char homeLayout.<who> (a reset = Classic
  *                        WRITTEN under that key: the default stays), and ONLY with "All characters" (fix round 3: they belong to no one
@@ -62,8 +68,8 @@ package com.jrees.wowcompanion
  *  dsf_lang     SETTINGS lang         dsf_stream  SETTINGS quality   NEVER host, client_id, client_cert, client_key (pairing)
  *  NEVER (whole files) addons (the add-ons the player installed), polestar_qol, polestar_handoff, newspells, wc_itemcd, questwatch,
  *        taxinet, questme, cityexits, interact, chat_filter, chat_talk (decision: chat not named), data_staleness, dsf_art_near, report,
- *        dsf_last_run, dsf_region, voice, home_login_prefs, dsf_conn_test, wow_forever, battle_net_login, crash_logs, the GameNative
- *        DataStore (PluviaPreferences)
+ *        dsf_last_run, dsf_region, voice, home_login_prefs, dsf_conn_test, wow_forever, battle_net_login, crash_logs, padnote (the game's
+ *        Stance / Possess Bar settings last seen per character: PadLayerNote's one-time note), the GameNative DataStore (PluviaPreferences)
  *
  * APP FILES
  *  Documents/DS Forever/combat/<who>.json   SKILLS (per char): the In-combat backup the app puts back when the store is empty at login
@@ -76,7 +82,7 @@ package com.jrees.wowcompanion
  *
  * THE GAME SETTINGS DS FOREVER CHANGES (Config.wtf, GameConfigWtf.ensure, at Play only, never while the game runs):
  *  - every start: gxApi, GamePadEnable, InputDeviceInterfaceStyle, gxMaximize, gxWindowedResolution (#305), the portal /
- *    agentUID when wrong; the defaults only where missing (CONFIG_DEFAULTS, RenderScale #489); the old defaults once per folder (#293)
+ *    agentUID when wrong; the defaults only where missing (CONFIG_DEFAULTS, RenderScale #489, ResampleQuality since PR 615); the old defaults once per folder (#293)
  *  - Low-memory graphics: the textures (LOW_MEMORY_GRAPHICS) and, on 8 / 12 GB Thors, LOW_MEMORY_8GB (recorded: Reset gives them back)
  *  - ResampleQuality, RenderScale, and texture defaults: preserve player choices through GameConfigWtf.CONFIG_OURS.
  *  - Game account (#47): "Ask each time" removes a marked accountList; "Remembered" (the user's ruling 2026-11-20, A) marks the
@@ -99,24 +105,36 @@ object ResetPlan {
 
     val SV_KEYS: List<SvKey> = listOf(
         *listOf("faceBy", "fightBy", "formFightBy", "cmdBy", "binds", "stickBy", "attackBy", "ccOff", "lowPickBy", "smartOn", "smartBuffs",
-            "partyBy", "radialPins", "sradials", "sradial", "castBar", "castBarFight", "castBarParty").map { SvKey(SPELLS, it, Kind.SKILLS, true) }.toTypedArray(),
+            "partyBy", "radialPins", "sradials", "sradial", "castBar", "castBarFight", "castBarParty", "holdBy").map { SvKey(SPELLS, it, Kind.SKILLS, true) }.toTypedArray(),
+        // m230 (feat/ctl-skill-gear): the skill alert's looks, per character and place - the player's own picks, as the radial pins
+        SvKey(SPELLS, "alertBy", Kind.SKILLS, true),
         SvKey(SPELLS, "dpad", Kind.LAYOUTS, true, default = true),
         SvKey(SPELLS, "rbm", Kind.LAYOUTS, true),                                   // movable Home: the DS toolbar's mirror bit (none = off)
         SvKey(SPELLS, "ctop", Kind.LAYOUTS, true),                                  // movable Home phase 3: the top-screen combat bar (none = off)
+        SvKey(SPELLS, "ctcb", Kind.LAYOUTS, true),                                  // PadMap m187: "Cast bar in fights" (none = Bottom screen)
+        SvKey(SPELLS, "ctsw", Kind.LAYOUTS, true),                                  // PadMap m190: the swing with our top cast bar (none = on)
         *listOf("lay", "hubSw", "hubLy", "meters", "prdY", "prdS", "prdW").map { SvKey(DB, it, Kind.LAYOUTS, true) }.toTypedArray(),
         SvKey(DB, "bagBinds", Kind.SKILLS, true),
+        // Professions p29 (feat/professions-pass): the recipes the player marked, per character and profession - the player's own
+        // picks on a character, as the radial pins (radialPins): Reset skills / Everything, this character
+        SvKey(DB, "profFav", Kind.SKILLS, true),
         *listOf("compass", "hideTips", "aggroRings", "lootTop").map { SvKey(DB, it, Kind.SETTINGS, false) }.toTypedArray(),
     )
 
     /** the keys a reset never touches (the inventory's NEVER rows) */
     val SV_NEVER: Map<String, Set<String>> = mapOf(
-        SPELLS to setOf("formSlotsBy", "smartModel", "cdLearn", "petSpellBy", "petDeadBy", "dpadZL", "srGone", "srBy", "srMacros", "genUse",
+        SPELLS to setOf("formSlotsBy", "smartModel", "cdLearn", "petSpellBy", "petDeadBy", "petSeenBy", "petNoneBy", "dpadZL", "srGone", "srBy", "srMacros", "genUse",
             "fix181", "keyProbe", "aclOurs", "aclReset1", "faceSwap", "faceCd", "combatFace", "macroRoom", "attack", "padLayout", "startOver",
-            "castBarTab", "castBarShow", "castBarPShow"),
-        DB to setOf("pqol", "pskip", "psOwnHide", "npEnemies", "npFriends", "npFriendsOff", "npFriendsSet", "routeWp", "chatTop", "compassCal",
+            "castBarTab", "castBarShow", "castBarPShow", "holdGuide",       // m190: hold to cast's probe answer (m194: dropped at load)
+            "holdN",                                                        // m194: the add-on's copy of Settings' Hold time (the app re-sends it)
+            "padGlyphs"),                                                   // issue 699: the add-on's copy of Settings' Button glyphs (the app re-sends it)
+        DB to setOf("pqol", "pskip", "pkeep", "psOwnHide", "npEnemies", "npFriends", "npFriendsOff", "npFriendsSet", "routeWp", "chatTop", "compassCal",
             "compassCam", "layV", "prdYv", "prdCurve", "camProbe", "calProbe", "qtDefaults", "chatStyleSet2", "cursorSoftSet",
-            "realmOf", "realmFixBak", "who"),     // Safety k6: the realms each name was seen with, and the orphan keys' fold backups;
+            "realmOf", "realmFixBak", "who",      // Safety k6: the realms each name was seen with, and the orphan keys' fold backups;
                                                   // k10: each character's GUID record (which key its settings live under)
+            "fsgCity",                            // Hub hub90: test builds' saved Smart Graphics city profiles (collected for a pack)
+            "fsgMeasure",                         // Hub hub91: a measurement's before-state, put back after a reload (never reset mid-way)
+            "psOwnHide"),                         // Hub hub92: Polestar's own hide WE made (true) / the player's "no"; the add-on hands it back itself
     )
 
     /** a character key as the add-on writes it ("Name-Realm"; [CharKey]: never a partial "Name-?" / "Name-_" one) */
@@ -164,22 +182,38 @@ object ResetPlan {
     private fun char(file: String, kind: Kind?, vararg prefixes: String) = prefixes.map { PrefKey(file, it, kind, perChar = true) }
 
     val PREFS: List<PrefKey> = listOf(
-        exact("settings", Kind.SETTINGS, "lighterMode", "lowMemGraphics", "vramCap", "homeMapFull", "homeMapTerrain", "indoorBuild", "swapScreens",
-            "voiceTyping", "voiceLanguage", "minimapYd", "minimapIndoorYd", "worldMapFog", "avoidDanger", "chatDefaultInput", "theme"),
-        exact("settings", null, "browserLogin", "windowsId", "windowsIdRan", "windowsIdRanAt", "windowsIdRanOk", "gameAccountAsk", "gameAccountPick",
-            "polestarGuide", "polestarOffBoot", "questTracking", "questTrackingSafePath", "questTrackingPolestar1112", "questTrailRetire1112",
-            "theme_custom", "swapScreensFails", "settingsTab"),
-        exact("framegen", Kind.SETTINGS, "enabled", "multiplier", "flowScale", "performance", "fpsLimitContainer", "fpsLimitAsk"),
-        exact("framegen", null, "fpsLimit108", "fpsLimitNote", "defaults30x2Ext2", "defaults30x2Ext2Before"),
+        exact("settings", Kind.SETTINGS, "lighterMode", "lowMemGraphics", "vramCap", "pageOut", "homeMapFull", "homeMapTerrain", "indoorBuild", "swapScreens",
+            "voiceTyping", "voiceLanguage", "minimapYd", "minimapIndoorYd", "worldMapFog", "avoidDanger", "chatDefaultInput", "theme",
+            // 2026-11-23: an opt-in test graphics driver goes back to Recommended with the other settings
+            GraphicsDriver.KEY,
+            // 1561: and the Duo default's record, so a reset tries DD-Turnip again
+            GraphicsDriver.KEY_DEFAULT_STATE,
+            // 2026-11-27: the render size goes back to its default (720p) with the other settings
+            RenderSize.KEY,
+            // 2026-12-05: the sound path goes back to Standard (the PulseAudio daemon) with the other settings
+            SoundPath.KEY,
+            // feat/text-input: Autocorrect and the suggestion strip back to their defaults
+            Settings.KEY_AUTOCORRECT, Settings.KEY_SUGGESTIONS),
+        exact("settings", null, "browserLogin", "windowsId", "windowsIdRan", "windowsIdRanAt", "windowsIdRanOk", GraphicsDriver.KEY_RAN,
+            "gameAccountAsk", "gameAccountPick",
+            "gameAccountHandover", "polestarGuide", "polestarOffBoot", "questTracking", "questTrackingSafePath", "questTrackingPolestar1112", "questTrailRetire1112",
+            "theme_custom", "swapScreensFails", "settingsTab",
+            // feat/recommended-settings: FidelityFX's ask and record of its write (Config.wtf's own state: Reset settings' game part)
+            "resampleAsk", "resampleOurs"),
+        exact("framegen", Kind.SETTINGS, "enabled", "multiplier", "flowScale", "performance", "fpsLimitContainer", "fpsLimitAsk",
+            // feat/recommended-settings: the limit kept on with Smart Graphics goes back to the 12-03 rule
+            "fpsLimitKeepSg"),
+        exact("framegen", null, "fpsLimit108", "fpsLimitNote", "fpsLimit60", "defaults30x2Ext2", "defaults30x2Ext2Before"),
         exact("gameui", Kind.SETTINGS, "sw.pmode", "castbar.hide"),
         char("gameui", Kind.SETTINGS, "mode."),
         char("gameui", Kind.LAYOUTS, "sw.*.", "hud.", "prdy.", "prdw.", "prds.", "mt.*."),
-        exact("cast", Kind.SETTINGS, "buttonLayout", "abxyLocation"),
-        exact("home", Kind.SETTINGS, "pauseOverGame", "rankBadges"),
-        exact("home", Kind.LAYOUTS, "rest", "questMin", "questOverMap", "combatGrow", "swingTimer", "castBarSide", "castStrip", "castBarCombat",
+        exact("cast", Kind.SETTINGS, "buttonLayout", "abxyLocation", "holdTime", "cdNumbers"),     // m190: hold to cast's hold time; Cooldown numbers (12-05)
+        exact("home", Kind.SETTINGS, "pauseOverGame", "rankBadges", "petBuffs"),
+        exact("home", Kind.LAYOUTS, "rest", HomeSettings.KEY_QUEST_MIN, HomeSettings.KEY_QUEST_SIZE, "questOverMap", "combatGrow", "swingTimer", "castBarSide", "castStrip", "castBarCombat",
             "castBarPartyShow",
-            "clockHearth", "clockTeleport", "clockGold", "clockBags", "clockAmmo", "radialTap", "radialPickA", "spellTap", "spellPickA",
-            "classTapL", "classPickAL", "classTapR", "classPickAR", "pauseTap", "pausePickA"),
+            "clockHearth", "clockTeleport", "clockGold", "clockBags", "clockAmmo", "clockPet", "radialTap", "radialPickA", "spellTap", "spellPickA",
+            "classTapL", "classPickAL", "classTapR", "classPickAR", "pauseTap", "pausePickA",
+            HomeSettings.KEY_METER_MIN),                                         // the damage meter's fold (a player, 2026-11-08): Home's, as the swing timer
         // fix round 3: the first-login seed and 1517's unread "Mine" slots are the device's, never one character's ("This character" keeps them)
         device("home", Kind.LAYOUTS, HomeLayoutStore.KEY_DEFAULT, HomeLayoutStore.KEY_SLOTS_LEGACY, HomeLayoutStore.KEY_HELD),
         char("home", Kind.LAYOUTS, HomeLayoutStore.KEY_PREFIX),
@@ -198,7 +232,7 @@ object ResetPlan {
     /** whole files a reset never opens */
     val NEVER_FILES = setOf("addons", "polestar_qol", "polestar_handoff", "newspells", "wc_itemcd", "questwatch", "taxinet", "questme",
         "cityexits", "interact", "chat_filter", "chat_talk", "data_staleness", "dsf_art_near", "report", "dsf_last_run", "dsf_region", "voice",
-        "home_login_prefs", "dsf_conn_test", "wow_forever", "battle_net_login", "crash_logs")
+        "home_login_prefs", "dsf_conn_test", "wow_forever", "battle_net_login", "crash_logs", "padnote")
 
     /** [key] of [file] matches [r]: exact; a per-character prefix ("sw.*." = "sw.<part>."; "mode." takes any element) followed by
      *  [who] (or, with [all], any character key); the "*" whole file */

@@ -14,8 +14,9 @@ package com.jrees.wowcompanion
  * counter-clockwise ([fromGame]).
  */
 object HomePauseModel {
-    /** what a pick does: one of our rooms, a game action through the tap pad, Home's own buff list, or nothing yet */
-    enum class Kind { ROOM, GAME, HOME, LATER }
+    /** what a pick does: one of our rooms, a game action through the tap pad, Home's own buff list, one of the GAME'S OWN windows
+     *  ([GameWindows]: Collections, Clock, Minimap Settings, Shop), or nothing yet */
+    enum class Kind { ROOM, GAME, HOME, WINDOW, LATER }
 
     /**
      * One slice. [key] = the game's own key (gamepadradial.lua) and the kit's icon name (ricon_<key>); [label] = the English text
@@ -33,6 +34,8 @@ object HomePauseModel {
     private fun room(key: String, label: String, r: String, tab: String? = null) = Slice(key, label, Kind.ROOM, room = r, tab = tab)
     private fun later(key: String, label: String) = Slice(key, label, Kind.LATER)
     private fun game(key: String, label: String, cmd: String, confirm: Boolean = false) = Slice(key, label, Kind.GAME, cmd = cmd, confirm = confirm)
+    /** feat/wheel-game-windows (the owner's ruling 2026-12-02, issue 651): the game's own window [key] ([GameWindows]) */
+    private fun window(key: String, label: String) = Slice(key, label, Kind.WINDOW)
 
     /** the game's slice [gameIndex] (0 = east, counter-clockwise) -> the kit's slot (0 = up, clockwise) */
     fun fromGame(gameIndex: Int): Int = ((2 - gameIndex) % 8 + 8) % 8
@@ -42,6 +45,53 @@ object HomePauseModel {
         game.forEachIndexed { i, s -> out[fromGame(i)] = s }
         return out
     }
+
+    /** feat/exit-now (the user, 2026-11-24: "an edit button added on the right set to the x button that puts them into the home edit
+     *  mode"): the corner's Edit, never a slice - X or a touch folds the wheel, then Edit Home's own entry (CompanionHost.editHome) */
+    val EDIT = Slice("edithome", "Edit", Kind.HOME)
+
+    /** single screen mode (the user, 2026-11-25: "The button to shift it needs to be in the pause menu below the edit mode button"; the
+     *  pick "Icon on Y"): the corner below Edit, never a slice - Y or a touch folds the wheel, then the host switches One screen / Two
+     *  screens (CompanionHost.singleSwitch) */
+    val SCREENS = Slice("screens", "Screens", Kind.HOME)
+
+    /** single screen mode's hub (the pick "Straight to the game": the game is Home, Home's page a glance from the wheel): A with nothing
+     *  lit, or a tap on the hub, opens Home's page over the game ([Flow.single]); two screens: the hub closes, as always */
+    val HOME_GLANCE = Slice("home", "Home", Kind.HOME)
+
+    /** the corner buttons' size and margin as UiKit draws them (UiKit.POWER_SIZE, its POWER_MARGIN), k = min(w / 1240, h / 1080) */
+    const val CORNER_SIZE = 117f
+    const val CORNER_MARGIN = 16f
+    private fun cornerK(l: Float, t: Float, r: Float, b: Float) = minOf((r - l) / 1240f, (b - t) / 1080f)
+
+    /** Edit's box (the top-right corner) in a canvas (left, top, right, bottom): (left, top, right, bottom) */
+    fun editBox(l: Float, t: Float, r: Float, b: Float): FloatArray {
+        val k = cornerK(l, t, r, b); val sz = CORNER_SIZE * k; val m = CORNER_MARGIN * k
+        return floatArrayOf(r - m - sz, t + m, r - m, t + m + sz)
+    }
+
+    /** the One screen / Two screens button's box: Edit's moved down by its size and the margin - (1107, 149)-(1224, 266) on the bottom
+     *  screen, (1787, 149)-(1904, 266) on single screen mode's 1920 x 1080 wheel */
+    fun screensBox(l: Float, t: Float, r: Float, b: Float): FloatArray {
+        val e = editBox(l, t, r, b)
+        val d = (CORNER_SIZE + CORNER_MARGIN) * cornerK(l, t, r, b)
+        return floatArrayOf(e[0], e[1] + d, e[2], e[3] + d)
+    }
+
+    /** Y (or a touch) on the button: nothing while it is not [offered] (a one-screen device: it is not drawn); a [refusal] = the wheel's
+     *  red line, the wheel stays; else the pick (the wheel folds, then the host switches) */
+    fun screensAct(offered: Boolean, refusal: String?): Act = when {
+        !offered -> Act.None
+        refusal != null -> Act.Refuse(SCREENS.copy(off = true, offLine = refusal))
+        else -> Act.Pick(SCREENS)
+    }
+
+    /** feat/wheel-game-windows: after a game window's pick the wheel folds onto HOME (from a room: Home first), where B closes the
+     *  game's window again ([GameWindows.closeFor]), as B leaves a room; never a slice */
+    val WINDOW_HOME = Slice("gamewindow", "Home", Kind.HOME)
+
+    /** feat/legacy-room: the Legacy slice's key (page 1) */
+    const val LEGACY_KEY = "legacy"
 
     /** the Macros room (Spells s10): page 3's slice where Calendar stood, and the Game Menu's own "Macros" entry (HomePauseView) */
     val MACROS = Slice("macros", "Macros", Kind.ROOM, room = "MACROS")
@@ -57,13 +107,18 @@ object HomePauseModel {
         // page 1 (LEFT)
         kitOrder(listOf(
             room("lfd", "Group Finder", "GROUPFINDER"),
-            later("legacy", "Legacy"),
-            later("store", "Shop"),
+            // feat/legacy-room (the user's pick 2026-12-08: "Own room", opened here, greyed with the game's line until unlocked)
+            room("legacy", "Legacy", "LEGACY"),
+            // feat/shop-slice (the user, 2026-12-08: "make the shop button link to the shop menu on the top screen"): the game's own Shop
+            window(GameWindows.STORE, "Shop"),
             room("guild", "Communities", "SOCIAL", tab = "guild"),
             room("social", "Social", "SOCIAL", tab = "friends"),
             Slice("buffs", "View Buffs", Kind.HOME),
-            later("tracking", "Minimap Settings"),
-            later("collections", "Collections"),
+            // feat/wheel-game-windows (the owner, 2026-12-02: "Open game windows"): the game's own windows, no longer "Coming later"
+            window(GameWindows.TRACKING, "Minimap Settings"),
+            // feat/collections-room (the user, 2026-12-08: "We need to develope the collection and legacy talent pages."; their pick
+            // "Own room, all tabs"): Collections opens OUR room now; the game's own window is the room's "Game window" button
+            room(GameWindows.COLLECTIONS, "Collections", "COLLECTIONS"),
         )),
         // page 2 (CENTRE, the one it opens on)
         kitOrder(listOf(
@@ -85,11 +140,14 @@ object HomePauseModel {
         // a button on the right side of the map name make it small. Use the room slot for macros."): the Calendar is Home's map-name
         // button now (HomeCalendarButton: by touch, and on the open map module's cursor)
         kitOrder(listOf(
-            later("time", "Clock"),
+            window(GameWindows.CLOCK, "Clock"),
             MACROS,
             PS_SKIP, PS_PREV,
             game("pvp", "PvP", "pvp", confirm = true),
-            null, null, null,
+            // feat/dj-pad (the user, 2026-12-08: "What about dungeon journal?"): the DungeonJournal add-on's own window on the top screen,
+            // shown only while that add-on is loaded ([Flow.djHidden])
+            window(GameWindows.DJ, "Dungeon Journal"),
+            null, null,
         )),
     )
 
@@ -153,6 +211,8 @@ object HomePauseModel {
          */
         var holdOpen = false
         var pickA = false
+        /** single screen mode: the hub is Home's glance ([HOME_GLANCE]), not the close */
+        var single = false
         /** both at once (the older single setting): Tap + A, or Hold + Release */
         var tap: Boolean
             get() = !holdOpen && pickA
@@ -185,12 +245,21 @@ object HomePauseModel {
          *  Previous is greyed) - set by the view at each open from the Map's state */
         var psSkip = false
         var psPrev = false
+        /** feat/wheel-game-windows: a game window's slice greyed now (key -> its line: a fight, an older add-on, the game has none), set
+         *  by the view at each open and on each `gwin` document ([GameWindows.offLine]); absent = it can be picked */
+        var winOff: Map<String, String> = emptyMap()
+        /** feat/legacy-room: the Legacy slice greyed with the game's own line until Legacy is unlocked (LegacyModel.wheelOff); null = live */
+        var legacyOff: String? = null
+        /** feat/dj-pad: the Dungeon Journal slice hidden (the add-on not loaded: GameWindows.djHidden); set by the view like [winOff] */
+        var djHidden = true
 
         fun slices(): List<Slice?> = if (page == EMOTE_PAGE) EMOTES else PAGES[page].map { s ->
             when (s?.key) {
                 PolestarSkip.KEY_SKIP -> s.takeIf { psSkip }
                 PolestarSkip.KEY_PREV -> if (!psSkip) null else if (psPrev) s else s.copy(off = true, offLine = NOTHING_LINE)
-                else -> s
+                LEGACY_KEY -> legacyOff?.let { s.copy(off = true, offLine = it) } ?: s
+                GameWindows.DJ -> if (djHidden) null else winOff[s.key]?.let { s.copy(off = true, offLine = it) } ?: s
+                else -> if (s?.kind == Kind.WINDOW) winOff[s.key]?.let { s.copy(off = true, offLine = it) } ?: s else s
             }
         }
         fun header(): String = if (page == EMOTE_PAGE) "Emotes" else "Main Menu"
@@ -232,6 +301,8 @@ object HomePauseModel {
          * stick then lights nothing until it is back in the middle, so its own release cannot pick a second time (PvP's confirm).
          */
         fun a(): Act {
+            // single screen mode: A with nothing lit = the hub's own (Home's page as a glance), whatever the pick setting
+            if (single && pointed < 0) return Act.Pick(HOME_GLANCE)
             if (!pickA) return Act.None                              // RELEASE TO SELECT: A does nothing
             val slice = slices().getOrNull(pointed) ?: return Act.None
             pointed = -1; cancelled = aiming; aiming = false
@@ -272,7 +343,7 @@ object HomePauseModel {
 
         /** a finger on slot [s] (the kit's hit test): a pick at once; [HUB] closes */
         fun touch(s: Int): Act {
-            if (s == HUB) return Act.Close
+            if (s == HUB) return if (single) Act.Pick(HOME_GLANCE) else Act.Close
             val slice = slices().getOrNull(s) ?: return Act.None
             pointed = s
             return if (slice.enabled) Act.Pick(slice) else Act.Refuse(slice)

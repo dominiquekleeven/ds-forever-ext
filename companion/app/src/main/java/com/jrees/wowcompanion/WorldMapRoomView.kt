@@ -57,14 +57,51 @@ class WorldMapRoomView(context: Context) : View(context) {
 
     // ---------------------------------------------------------------- the art set on the device
     private val io = Executors.newSingleThreadExecutor()
+
+    // ---------------------------------------------------------------- feat/dungeon-atlas: THE DUNGEONS MODE (DungeonAtlasPane)
+    /** the dungeon plans (our baked interiors of the shown dungeon's map), released when the mode or the room closes */
+    val dungeonPlans = DungeonPlans {
+        val build = runCatching { GameFiles.activeBuild(GameFiles.gameRoot(context))?.second }.getOrNull()
+        if (build == null) null else DungeonPlans.of(IndoorAssets.snapshot(ArtHarvest.rootDir, build))
+    }.also { it.onReady = { if (isShown) invalidate() }; it.onFocus = { m -> IndoorSchedulerStep.atlasFocus = m } }
+    val dungeons = DungeonAtlasPane(dungeonPlans,
+        legend = { c, ps, cx, cy -> drawLegend(c, ps.map { Prompt(it.first, it.second) }, cx, cy) }, glyph = { glyph(it) })
+        .also { it.headBack = { c, w -> headBack(c, w) }; it.mapArt.onReady = { if (isShown) invalidate() }; it.assets = context.assets
+            // the boss spots on Santiago Reyes's maps: the defaults, and a player's own placed before the edit mode went (read only;
+            // feat/dungeon-journal, the user's pick: placing pins by hand is removed)
+            it.pins = SreyesPins.Store(SreyesPins.PrefsKv(context.getSharedPreferences(SreyesPins.PREFS, Context.MODE_PRIVATE))) }
+    /**
+     * feat/dungeon-journal (the user's pick "One Dungeon Journal"): the Dungeons button opens THE Dungeon Journal - this very view is
+     * the Quests room's "Dungeon Journal" tab too (the host hands it over: QuestsView.useJournal). While this room shows it, its
+     * actions are this room's: a quest's log entry and Track (this room's track route), Show on map (the pin, the dungeons closed, the
+     * world map on its zone), the journal's item tooltips asked for ([onJournalTips])
+     */
+    private val journalHost = object : DungeonAtlasPane.Host {
+        override fun logQuest(id: Int): JSONObject? = logEntry(id)
+        override fun tracked(id: Int): Boolean = logEntry(id)?.let { trackedQ(it) } ?: false
+        override fun track(id: Int, on: Boolean) { if (tracked(id) != on) toggleTrack(id); invalidate() }
+        override fun showOnMap(spot: DjTab.Spot) {
+            val cont = spot.cont ?: return
+            if (spot.wx.isNaN() || spot.wy.isNaN()) return
+            CustomPin.set(CustomPin.Pin(cont, spot.wx, spot.wy, spot.map, spot.x, spot.y, spot.words ?: "", System.currentTimeMillis()))
+            dungeons.close(); syncB()
+            jumpTo(spot.map)
+            invalidate()
+        }
+        override fun tips(k: Int) { onJournalTips?.invoke(k) }
+    }
+    /** dungeon k's item tooltips wanted (the host's two pause-row taps, as the Quests room's) */
+    var onJournalTips: ((Int) -> Unit)? = null
+    init { DjPortraits.onReady += { if (isShown) invalidate() } }
+    private val dungeonsR = RectF()
     private val bmps = object : LruCache<String, Bitmap>(72 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val inFlight = HashSet<String>()
-    init { MemWatch.source("worldroom") { bmps.size().toLong() } }
+    init { context.atHostEnd(MemWatch.source("worldroom") { bmps.size().toLong() }) }
     // 1.0.28 (the low-memory kill #173: 70 - 72 MB of this room's pictures held in the killed run's last 5 minutes, the game at
     // 3.6 GB): Android's running-low warning lets them go while the room is not on screen (they are read again when it opens)
-    init { MemWatch.onTrim("worldroom") { level -> trimmed(level) } }
+    init { context.atHostEnd(MemWatch.onTrim("worldroom") { level -> trimmed(level) }) }
     /**
      * The trim's let-go (MemWatch.onTrim's "worldroom"): what it freed, bytes. 2026-11-17: while Home's map is zoomed out on these
      * pictures the warning also stops it asking for them ([backdropPaused]: Home's map falls back to its zone, today's map) until its
@@ -110,6 +147,24 @@ class WorldMapRoomView(context: Context) : View(context) {
      */
     fun reloadArtIfMissing() { if (!artReady) loadArt() }
 
+    /**
+     * the Dungeons mode's table (the 1613 runtime split): the shipped half (assets/dungeons/dungeons.json: ours and GPL) joined with
+     * the runtime read of the player's own game files (DungeonAtlasStep's dungeons/runtime.json); until that read is there the atlas
+     * is not ready (the list says so; nothing opens by itself). On the art loader's thread
+     */
+    private fun readAtlas() {
+        val shipped = runCatching { context.assets.open(DungeonAtlasStep.ASSET).use { DungeonAtlas.parse(it.readBytes().toString(Charsets.UTF_8)) } }
+            .getOrDefault(emptyList())
+        val atlas = DungeonAtlas.resolve(shipped, DungeonAtlasStep.read())
+        // 1616: the game's own dungeon maps: the recipe (numbers only) and what DungeonMapStep made on this device
+        val recipe = runCatching { context.assets.open(DungeonMaps.ASSET).use { DungeonMaps.parse(it.readBytes().toString(Charsets.UTF_8)) } }
+            .getOrDefault(DungeonMaps.NONE)
+        val made = runCatching { DungeonMapStep.read() }.getOrNull()
+        post { dungeons.atlas = atlas; dungeons.maps = recipe; dungeons.mapIndex = made; if (isShown) invalidate() }
+    }
+    /** the runtime read has just been made (the art step "dungeons" is stamped), or the game's dungeon maps (1616, "dungeonmap"): the table again */
+    fun reloadAtlas() { io.execute { readAtlas() } }
+
     /** read the art set's manifest and indexes off the UI thread (60 small files) */
     fun loadArt() {
         laysFor = -1; seamZones.clear()                 // the layers follow the art read again
@@ -128,6 +183,7 @@ class WorldMapRoomView(context: Context) : View(context) {
             } catch (t: Throwable) { NO_ART_NOTE }
             post { artNote = note; artReady = note == null; if (canvas == 0) jumpTo(startMap()); invalidate() }
             restoreKept()          // the last exploration / highlight boxes / zones' quests, until the game sends new ones
+            readAtlas()
         }
     }
 
@@ -779,6 +835,16 @@ class WorldMapRoomView(context: Context) : View(context) {
     private var px = Float.NaN; private var py = Float.NaN; private var facing = Float.NaN
     private val questLog = ArrayList<JSONObject>()
     private val questieMarks = HashMap<Int, List<Mark>>()
+    // THE BURN (the user, 2026-11-30: "When abandoning a quest do a little animation of the spot burning up and disappearing";
+    // [QuestBurn]): the panel's confirm names the quest once its taps went; the first log without it burns its row where it stood in
+    // the list (the rows under it held), then the gap closes. A refusal forgets it. Only drawing: nothing waits on it
+    private val burn = QuestBurn.Watch<JSONObject> { it.optInt("id", 0) }
+    private val burnTop = HashMap<Int, Float>()                // a burning row's place in the list (list px), from the frame before
+    private val rowTopSeen = HashMap<Int, Float>()             // each quest row's place in the list, as last drawn
+    /** the burn's clock (System.currentTimeMillis on the device; the off-device renders set it) */
+    var fxClock: () -> Long = { System.currentTimeMillis() }
+    /** the Abandon confirm for quest [id] went out: its row burns once the game's log drops it */
+    fun abandonSent(id: Int) { burn.expect(id, fxClock()) }
     private var docFocus = 0                       // the game's focus, as its quests document says
     /** the focus as SHOWN: the room's own pending focus at once, until the game's document says so or the wait runs out */
     private val focusQid: Int get() = focusPending?.takeIf { System.currentTimeMillis() - it.second < OPTIMISTIC_MS }?.first ?: docFocus
@@ -809,6 +875,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (mid != playerMap) { playerMap = mid; mapDoc?.put("mapID", mid) }
         px = pos.optDouble("x", Double.NaN).toFloat(); py = pos.optDouble("y", Double.NaN).toFloat()
         facing = pos.optDouble("facing", facing.toDouble()).toFloat()
+        // 1616: the player's world place for the Dungeons page's game map (the game gives none inside a dungeon on this client)
+        if (pos.has("wx") && pos.has("wy") && pos.has("cont")) dungeons.onPos(pos.optInt("cont"), pos.optDouble("wx"), pos.optDouble("wy"))
         if (pos.has("grpN")) {                                                       // the group (b-group-map)
             group = GroupMembers.parse(pos.optJSONArray("grp")); groupAt = SystemClock.uptimeMillis()
             // (issue #30, 2026-11-11) a redraw just after the members would age out, so a group nobody re-sends leaves the map
@@ -904,6 +972,9 @@ class WorldMapRoomView(context: Context) : View(context) {
         questLog.clear()
         q.optJSONArray("list")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { questLog.add(it) } }
         rebuildQuestieMarks()
+        burn.onList(questLog.toList(), fxClock())                // the abandoned quest's row burns ([QuestBurn])
+        burnTop.keys.retainAll(burn.ghosts.map { it.id }.toSet())
+        for (g in burn.ghosts) if (g.id !in burnTop) rowTopSeen[g.id]?.let { burnTop[g.id] = it }
         // a pending track / untrack the game's document now shows is done
         trackPending.entries.removeAll { (id, p) -> logEntry(id)?.let { docTracked(it) == p.tracked } ?: true }
         if (region == MapRoomKeys.Region.LIST && selQuest != 0) {
@@ -947,7 +1018,7 @@ class WorldMapRoomView(context: Context) : View(context) {
     }
     /** read back what was kept (on the art loader's thread); applied on the UI thread unless a live document came first */
     private fun restoreKept() {
-        for (type in listOf("mapexpl", "maphl", "mapquests")) {
+        for (type in listOf("mapexpl", "maphl", "mapquests", "dungeon", "qdbdq")) {
             val d = readKept(type) ?: continue
             post {
                 if (type in liveDocs) return@post
@@ -956,6 +1027,8 @@ class WorldMapRoomView(context: Context) : View(context) {
                     "mapexpl" -> { val k = keptExpl ?: d.also { keptExpl = it }; model.onMapExpl(k) }
                     "maphl" -> { model.onMapHl(d); nearFor = -1 }
                     "mapquests" -> applyMapQuests(d)
+                    "dungeon" -> dungeons.restore(DungeonAtlas.Run.of(d))
+                    "qdbdq" -> dungeons.quests = DungeonAtlas.Quests.of(d)
                 }
                 if (isShown) invalidate()
             }
@@ -1022,6 +1095,25 @@ class WorldMapRoomView(context: Context) : View(context) {
     /** the map's options to the add-on (Map.lua mp3: Sparkles; the pin lane's op digit 2, then the bits); Home's map keeps them */
     fun sendProbeOptions(bits: Int): Boolean = TapBridge.tapsSpaced(context, padDoc, MapRoomPad.optCells(bits), MapRoomPad.GAP_MS)
     fun onQdbNodes(d: JSONObject) { QdbPins.nodes(d)?.let { qdbNodes = it; if (isShown) invalidate() } }
+    /** Map.lua's "dungeon" (dg1): where the player is and this run's kills; into a dungeon the room's Dungeons mode opens on it */
+    fun onDungeon(d: JSONObject, live: Boolean = true) {
+        keep("dungeon", d)
+        val was = dungeons.on
+        val before = dungeons.run
+        val run = DungeonAtlas.Run.of(d)
+        val wasIn = DungeonAtlas.here(dungeons.atlas, before)
+        val into = DungeonAtlas.opensOn(dungeons.atlas, before, run)
+        dungeons.onRun(run, isShown)
+        // the host's room switch (DungeonAutoRoom): a live document's edges only (a replay never moves rooms)
+        if (live && into != null) onDungeonEdge?.invoke(true)
+        else if (live && wasIn != null && DungeonAtlas.here(dungeons.atlas, run) == null) onDungeonEdge?.invoke(false)
+        if (was != dungeons.on) syncB()
+        if (isShown) invalidate()
+    }
+    /** a live "dungeon" document's edge: true = into a dungeon of the atlas (or on to another), false = out of one (DungeonAutoRoom) */
+    var onDungeonEdge: ((entered: Boolean) -> Unit)? = null
+    /** Quests' "qdbdq" (q77): QuestieDB's quests of every dungeon area */
+    fun onDungeonQuests(d: JSONObject) { keep("qdbdq", d); dungeons.quests = DungeonAtlas.Quests.of(d); if (isShown) invalidate() }
 
     var onFocusQuest: ((Int) -> Unit)? = null
     var onUnfocusQuest: ((Int) -> Unit)? = null
@@ -1318,15 +1410,84 @@ class WorldMapRoomView(context: Context) : View(context) {
         return MapRoomKeys.Ctx(region, isZoneView() || hoverQuest != null, cursor, hoverQuest, selQuest.takeIf { it != 0 },
             hasParent = model.parentOf(shown) != null, listHasQuests = rows.isNotEmpty(),
             listHeader = header, hoverCity = hoverCity ?: hoverNear, hoverFocused = hoverQuest != null && hoverQuest == focusQid,
-            hoverTracked = hoverQuest?.let { q -> logEntry(q)?.let { trackedQ(it) } } ?: false, sideBarOn = sideBarOn(), sideBarHere = sideBarHere())
+            hoverTracked = hoverQuest?.let { q -> logEntry(q)?.let { trackedQ(it) } } ?: false, sideBarOn = sideBarOn(), sideBarHere = sideBarHere(),
+            hoverOther = region == MapRoomKeys.Region.MAP && (travelHover() != null || gossipUnder()), pinUnder = pinUnder(), pinCan = pinCan(),
+            listPin = region == MapRoomKeys.Region.LIST && rows.getOrNull(listIndex) == MapQuestBook.Row.Pin)
     }
+
+    // ---------------------------------------------------------------- THE CUSTOM PIN ([CustomPin]; the user, 2026-11-30: "On both maps I
+    // want to be able to press A in an empty space to set and focus a custom pin"): A on an empty spot of a map with a world rect (the art
+    // set's index.json rect) sets it at the cursor, focused; A on the pin clears it; a long press does the same with a finger (a tap moves
+    // the cursor). Its row under Polestar's in the list: A Focus / Unfocus, X Clear pin, a long press clears it. Nothing goes to the game.
+    private var pinAtPx: FloatArray? = null          // the pin's point on the screen this frame (null: not drawn)
+
+    /** the pin on the shown map's 0..1: through the map it was set on, else through the shown map's world rect; null when not here */
+    private fun pinShown(): FloatArray? {
+        val p = CustomPin.pin ?: return null
+        if (p.map != 0 && !p.x.isNaN() && !p.y.isNaN()) toShown(p.map, p.x.toFloat(), p.y.toFloat())?.let { return it }
+        val w = model.world(shown)?.takeIf { it.valid && it.continent == p.cont } ?: return null
+        return floatArrayOf(w.nx(p.wy).toFloat(), w.ny(p.wx).toFloat())
+    }
+    /** the shown map turns a spot into world yards */
+    private fun pinCan(): Boolean = model.world(shown)?.valid == true
+    /** the pin's point or head under the map cursor */
+    private fun pinUnder(): Boolean {
+        val a = pinAtPx ?: return false
+        if (region != MapRoomKeys.Region.MAP) return false
+        val cx = sx(curX); val cy = sy(curY)
+        return Math.hypot((a[0] - cx).toDouble(), (a[1] - cy).toDouble()) <= HOVER_PX ||
+            Math.hypot((a[0] - cx).toDouble(), (a[1] - PIN_PX * 0.68f - cy).toDouble()) <= HOVER_PX
+    }
+    /** the guard's flag under the map cursor (its tooltip shows: A leaves it alone) */
+    private fun gossipUnder(): Boolean = gossipAt?.let { g ->
+        Math.hypot((sx(curX) - g.second).toDouble(), (sy(curY) - g.third).toDouble()) <= max(HOVER_PX, GOSSIP_PX / 2f) } == true
+
+    /** the pin at the map cursor, focused (a new one replaces the old) */
+    private fun pinHere() {
+        val w = model.world(shown)?.takeIf { it.valid } ?: run { say(CustomPin.CANT_LINE); return }
+        val wx = w.wx(curY.toDouble()); val wy = w.wy(curX.toDouble())
+        val zone = (if (isZoneView()) model.name(shown) else null) ?: model.zoneAt(w.continent, wx, wy)?.name ?: ""
+        CustomPin.set(CustomPin.Pin(w.continent, wx, wy, shown, curX.toDouble(), curY.toDouble(), zone, System.currentTimeMillis()))
+        android.util.Log.i("WCMAP", "custom pin: set in the Map room at %.4f,%.4f of map %d".format(curX, curY, shown))
+        say(CustomPin.SET_LINE)
+        onPinChanged?.invoke()
+    }
+    private fun pinClear() {
+        if (CustomPin.pin == null) return
+        CustomPin.clear()
+        android.util.Log.i("WCMAP", "custom pin: cleared in the Map room")
+        if (region == MapRoomKeys.Region.LIST) setListCursor(follow = false)
+        onPinChanged?.invoke()
+    }
+    private fun pinToggle() {
+        if (CustomPin.pin == null) return
+        CustomPin.focus(!CustomPin.focused)
+        onPinChanged?.invoke()
+    }
+    /** the pin was set, cleared or (un)focused here: the host redraws Home (its map and card read the pin) */
+    var onPinChanged: (() -> Unit)? = null
+
+    private fun drawPin(c: Canvas) {
+        pinAtPx = null
+        val p = pinShown() ?: return
+        val x = sx(p[0]); val y = sy(p[1])
+        CustomPinArt.draw(c, x, y, PIN_PX, glow = CustomPin.focused)
+        pinAtPx = floatArrayOf(x, y)
+    }
+    /** yards from the player to the pin: the room's own player spot through its map's world rect, else Home's map's last word */
+    private fun pinYd(): Double? {
+        val w = if (px.isNaN() || playerMap == 0) null else model.world(playerMap)?.takeIf { it.valid }
+        return if (w != null) CustomPin.distanceYd(CustomPin.pin, w.continent, w.wx(py.toDouble()), w.wy(px.toDouble())) else CustomPin.distance()
+    }
+    /** the tests: the pin's point drawn last frame (null: none) */
+    fun pinDrawn(): FloatArray? = pinAtPx
 
     // ---------------------------------------------------------------- THE QUEST BOOK (the user after b104: every quest, by zone)
     private val book = MapQuestBook()
     private var listIndex = 0
     private var listScroll = 0f
     private fun entries() = questLog.map { MapQuestBook.Entry(it.optInt("id", 0), it.optString("zone", "")) }
-    private fun listRows() = book.rows(entries(), polestar = runCatching { polestar() }.getOrNull() != null)
+    private fun listRows() = book.rows(entries(), polestar = runCatching { polestar() }.getOrNull() != null, pin = CustomPin.pin != null)
 
     /** the shown map's headers first and open (its quests' headers, then its own name); the map's side only */
     private fun refreshTop() {
@@ -1341,6 +1502,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         val rows = listRows()
         listIndex = listIndex.coerceIn(0, max(0, rows.size - 1))
         selQuest = (rows.getOrNull(listIndex) as? MapQuestBook.Row.Quest)?.id ?: 0
+        // fix/maplist-up (the user's pick): the open quest panel follows the list's quest (a header, Polestar's or the pin's row leaves it)
+        if (qp.isOpen && selQuest != 0 && selQuest != qp.id) qp.open(selQuest)
         removeCallbacks(followRow)
         if (follow && selQuest != 0) postDelayed(followRow, UiKit.TipFade.DELAY)
     }
@@ -1382,6 +1545,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         val op = msg.optString("op")
         val ok = msg.optBoolean("ok", true)
         val id = msg.optInt("id", 0)
+        if (op == "abandon" && !ok) burn.refused()                 // the game kept it: nothing burns
         if (op == "arm" || op == "share" || op == "abandon") {
             // only the answer this room waits for acts (a replayed one from the backlog, or the Quests room's, never does), and it
             // must name the quest this room meant (the Quests room's rule)
@@ -1484,7 +1648,7 @@ class WorldMapRoomView(context: Context) : View(context) {
     }
     private fun openOptions(id: Int) { if (logEntry(id) != null) { optQuest = id; optSel = 0 } }
     /** a menu or a question is up: the stick and the map's keys wait */
-    private fun modal() = menuOpen || crumbMenu != null || optQuest != 0 || confirmId != 0 || psOpen || skipOpen
+    private fun modal() = menuOpen || crumbMenu != null || optQuest != 0 || confirmId != 0 || psOpen || skipOpen || dungeons.on
 
     private fun runOpt(o: MapRoomKeys.Opt) {
         val id = optQuest
@@ -1511,8 +1675,9 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (id == 0) return
         if (System.currentTimeMillis() - confirmAt > CONFIRM_MS) { say("Too late: choose Abandon Quest again"); return }
         val cells = QuestPad.cells(padDoc, QuestPad.Act.CONFIRM, 0) ?: run { say("The game has not published its tap pad yet"); return }
-        if (TapBridge.taps(context, padDoc, cells) { why -> post { pendingOp = null; say(why) } }) {
+        if (TapBridge.taps(context, padDoc, cells) { why -> post { pendingOp = null; burn.refused(id); say(why) } }) {
             pendingOp = QuestPad.Act.CONFIRM.reply; pendingId = id; pendingAt = System.currentTimeMillis()
+            abandonSent(id)
         } else say("Waiting for the game")
     }
 
@@ -1529,9 +1694,11 @@ class WorldMapRoomView(context: Context) : View(context) {
     private val sticks = MapStickDriver(this, CURSOR_PX_S, object : MapStickDriver.Host {
         // #584: only while the room holds the controller (MapHoldClaim): else the stick is the game's and the cursor stays
         override fun sticksLive() = isShown && !modal() && claimLive()
+        override fun zoomLive() = !dungeons.on
         override fun cursorLive() = region == MapRoomKeys.Region.MAP
         override fun overMarker() = hoverQuest != null
         override fun moveCursor(dx: Float, dy: Float) {
+            if (dungeons.on) return
             if (artR.width() > 0f) {
                 ccx = (ccx + dx / (artR.width() * zoom)).coerceIn(0f, 1f)        // in the canvas's frame: across every layer
                 ccy = (ccy + dy / (artR.height() * zoom)).coerceIn(0f, 1f)
@@ -1542,6 +1709,9 @@ class WorldMapRoomView(context: Context) : View(context) {
             invalidate()
         }
         override fun zoomBy(f: Float, dtS: Float) {
+            // fix/maplist-up (the user's pick "Always to the list"): the open quest panel's text is not on the D-pad any more; while
+            // it is longer than its box the right stick scrolls it (up: up) instead of zooming - LB / RB still zoom
+            if (panelScrolls()) { qp.scroll = (qp.scroll - ln(f) / MapRoomKeys.ZOOM_STICK_RATE * PANEL_STICK_PX_S).coerceIn(0f, qp.contentH - qp.viewH); invalidate(); return }
             flyZ = Float.NaN; flyDone = null; hereTarget = 0
             zoom *= f
             if (f > 1f) { val k = min(1f, dtS * 3f); panX += (ccx - panX) * k; panY += (ccy - panY) * k }   // in: toward the cursor
@@ -1583,6 +1753,11 @@ class WorldMapRoomView(context: Context) : View(context) {
         history.clear()
         cursor = null; menuOpen = false; crumbMenu = null
         closePsMenu(); stepChoice.close()
+        // fix/maplist-up (the user on 1.0.49: "Pressing up on the dpad in my map home menu is not letting me scroll up on the quests
+        // like it should?"): a quest panel left open when the room was last left (A on a quest marker, then out by Start, the room
+        // bar or the game's M - only B closed it) came back with the room and took the D-pad: Right went "Into the quest" instead of
+        // to the side bar's list, and Up / Down then scrolled the panel's text (Up at its top: nothing) while the list's row stayed lit
+        qp.close()
         jumpTo(startMap())
         region = MapRoomKeys.Region.MAP
         selQuest = 0
@@ -1593,6 +1768,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         cursorShownAt = System.currentTimeMillis()      // the game's cursor fades in as the map opens (its IntroAnim)
         refreshTop()
         lastPadN = -1; lastMapN = -1; bSaid = "home"; openTapped = false; openPending = false
+        // feat/dungeon-atlas: inside a dungeon of the atlas the room opens on its page (the user's pick); the mode kept otherwise
+        DungeonAtlas.here(dungeons.atlas, dungeons.run)?.let { dungeons.openOn(it, auto = true) } ?: run { if (dungeons.on) dungeons.open(dungeons.auto) }
         invalidate()
     }
 
@@ -1617,6 +1794,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         roomOn = false; letGoClock.removeCallbacks(letGoLater); letGoClock.postDelayed(letGoLater, letGoAfter)
         claim.hidden()
         closePsMenu(); stepChoice.close()                    // pm1: the add-on told the Polestar menu is closed
+        dungeonPlans.release()                               // feat/dungeon-atlas: the shown dungeon's plans (read again on the way back)
+        dungeons.mapArt.release()                            // 1616: and its game map's floor picture
         holdAsk.hidden(); removeCallbacks(holdTick); removeCallbacks(roundEnd)     // the let-go itself is the hand-over's (touchedOut)
         stopStick()
     }
@@ -1761,6 +1940,10 @@ class WorldMapRoomView(context: Context) : View(context) {
 
     override fun onDraw(c: Canvas) {
         layout()
+        if (dungeons.on) {
+            dungeons.host = journalHost; dungeons.framed = true; dungeons.quiet = false
+            dungeons.draw(c, width.toFloat(), height.toFloat(), TOP, BOTTOM); return
+        }
         c.drawColor(if (Theme.classic) Color.rgb(16, 12, 9) else Theme.field)   // a theme's field (2026-11-12)
         if (!artReady || model.maps.isEmpty()) {
             val p = UiKit.bodyPaint(30f, Theme.text).apply { textAlign = Paint.Align.CENTER }
@@ -1778,6 +1961,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (isZoneView()) drawZoneMarks(c) else { drawChildren(c); drawLayerQuests(c) }
         drawWaypoint(c)
         drawGossipPoi(c)
+        drawPin(c)
         drawTravel(c)
         drawGroup(c)
         drawPlayer(c)
@@ -2326,6 +2510,12 @@ class WorldMapRoomView(context: Context) : View(context) {
         // Select / View opens Show: (the game's own filter button; Start until the user's 2026-10-09 ruling made Start the pause wheel
         // in every room): its glyph just LEFT of the funnel, where the game's gamepad mode draws its own
         UiKit.pad(c, Glyphs.select(), funnelR.left - GLYPH_PX / 2f - 6f, funnelR.centerY(), GLYPH_PX)
+        // feat/dungeon-atlas: the Dungeons mode's button (D-pad down), left of the Select glyph
+        val dp = UiKit.bodyPaint(24f, Theme.btnLabel)
+        val dw = dp.measureText(Tr.t(DungeonAtlasPane.DUNGEONS)) + GLYPH_PX + 48f
+        val dr = funnelR.left - GLYPH_PX - 18f
+        dungeonsR.set(dr - dw, funnelR.top + 6f, dr, funnelR.bottom - 6f)
+        UiKit.button(c, dungeonsR, DungeonAtlasPane.DUNGEONS, glyph("down"))
         // (the quest panel's toggle is gone: the user after b104, "remove the Y to open quest bar and keep it open")
     }
 
@@ -2403,15 +2593,36 @@ class WorldMapRoomView(context: Context) : View(context) {
         c.save()
         c.clipRect(panelR.left, top, panelR.right, bottom)
         var y = top - listScroll
+        // the burning rows ([QuestBurn]) stand where they stood (list px) until their height closes; never a touch
+        val bNow = fxClock()
+        val burning = burn.live(bNow).filter { it.id in burnTop }.sortedBy { burnTop[it.id] }
+        var bi = 0
+        fun burnRow(g: QuestBurn.Ghost<JSONObject>) {
+            questLog.add(g.row)                                      // (drawn from its last entry, for this one row)
+            val gh = rowHeight(MapQuestBook.Row.Quest(g.id, g.row.optString("zone", "")))
+            val box = RectF(panelR.left + 8f, y, panelR.right - 8f, y + gh)
+            if (box.bottom >= top && box.top <= bottom) {
+                val n0 = rowHits.size
+                QuestBurn.paint(c, box, bNow - g.at, g.id) { cc -> drawQuestRow(cc, g.id, box, -1, numbers) }
+                while (rowHits.size > n0) rowHits.removeAt(rowHits.size - 1)
+            }
+            questLog.remove(g.row)
+            y += (gh + ROW_GAP) * QuestBurn.heightFactor(bNow - g.at)
+        }
+        if (burning.isNotEmpty()) postInvalidateOnAnimation()
         for ((i, r) in rows.withIndex()) {
+            while (bi < burning.size && (burnTop[burning[bi].id] ?: 0f) <= y - (top - listScroll) + 0.5f) burnRow(burning[bi++])
             val h = hs[i]
+            if (r is MapQuestBook.Row.Quest) rowTopSeen[r.id] = y - (top - listScroll)
             if (y + h >= top && y <= bottom) when (r) {
                 is MapQuestBook.Row.Header -> drawHeader(c, r, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
                 is MapQuestBook.Row.Quest -> drawQuestRow(c, r.id, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i, numbers)
                 MapQuestBook.Row.Polestar -> drawPolestarRow(c, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
+                MapQuestBook.Row.Pin -> drawPinRow(c, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
             }
             y += h + ROW_GAP
         }
+        while (bi < burning.size) burnRow(burning[bi++])
         c.restore()
     }
 
@@ -2447,6 +2658,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         is MapQuestBook.Row.Header -> HEAD_H
         is MapQuestBook.Row.Quest -> 12f + max(CHECK_PX, titleLayout(r.id, titleWFor(r.id)).height.toFloat()) + objLines(r.id) * 26f + 8f
         MapQuestBook.Row.Polestar -> 12f + 30f + (if (runCatching { polestar() }.getOrNull()?.words != null) 26f else 0f) + 8f
+        MapQuestBook.Row.Pin -> 12f + 30f + 26f + 8f
     }
 
     /** pg1 / D6: Polestar's header line ("Polestar · Westfall"): the star and the words in its light blue, a hairline under them */
@@ -2479,6 +2691,24 @@ class WorldMapRoomView(context: Context) : View(context) {
             val wp = UiKit.bodyPaint(20f, Theme.text)
             c.drawText(Tr.t(ellipsize(wp, "- $w", row.width() - 70f)), row.left + 60f, row.top + 34f + 26f, wp)
         }
+        rowHits.add(row to i)
+    }
+
+    /** the custom pin's row ([CustomPin]): its gold pin, "Custom pin" in gold (the gold bar at its left while it is the focus), the zone
+     *  and the distance under it */
+    private fun drawPinRow(c: Canvas, row: RectF, i: Int) {
+        val p = CustomPin.pin ?: return
+        if (region == MapRoomKeys.Region.LIST && i == listIndex && optQuest == 0 && confirmId == 0) UiKit.focus(c, row)
+        if (CustomPin.focused) {
+            pFill.color = Theme.gold
+            c.drawRoundRect(RectF(row.left + 5f, row.top + 8f, row.left + 10f, row.bottom - 8f), 2.5f, 2.5f, pFill)
+        }
+        CustomPinArt.draw(c, row.left + 34f, row.top + 44f, 38f, glow = false)
+        val tp = UiKit.bodyPaint(24f, CustomPin.GOLD)
+        c.drawText(Tr.t(ellipsize(tp, Tr.t(CustomPin.WORD), row.width() - 80f)), row.left + 60f, row.top + 34f, tp)
+        val line = listOf(p.zone, Tr.t(CustomPin.distanceLine(pinYd()))).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+        val wp = UiKit.bodyPaint(20f, Theme.text)
+        c.drawText(ellipsize(wp, line, row.width() - 80f), row.left + 60f, row.top + 34f + 26f, wp)
         rowHits.add(row to i)
     }
 
@@ -2615,16 +2845,19 @@ class WorldMapRoomView(context: Context) : View(context) {
     /**
      * The legend's prompts. The map side: the game's (MapRoomKeys.legend): "A/X Change map", or on a quest marker the user's words
      * (MapRoomKeys.questPrompts: A "Focus/Track" while untracked, "Focus" while tracked, none on the focused one; X "Track" /
-     * "Untrack"); "B Back" (it goes Home, the same as leaving the map); "D-pad right Quests" while the panel is out. The list: A on
-     * its row (a quest's in the same words), Y Options on a quest, B, "D-pad left World Map" (the game's quest-log footer). A menu:
+     * "Untrack"); "D-pad right Quests" while the panel is out. The list: A on its row (a quest's in the same words), Y Options on a
+     * quest, "D-pad left World Map" (the game's quest-log footer). No "B Back" on either: B goes Home there and the room bar's swirl
+     * already carries that B (the user: "The back glyph in the map room is redundant"). A menu:
      * A and B Close; Abandon's question: none (its buttons carry the glyphs).
      */
     private fun legendPrompts(): List<Prompt> {
-        val back = Prompt(listOf(glyph("b")), "Back")
-        // the quest panel (b-maproom-quests): its own keys
-        // (its buttons carry A / X / Y: the user, 2026-11-17)
-        if (qp.isOpen) return if (qp.focus < 0) listOf(Prompt(listOf(glyph("right")), "Into the quest"), Prompt(listOf(glyph("b")), "Close"))
-            else listOf(Prompt(listOf(glyph("up"), glyph("down")), "Scroll"), Prompt(listOf(glyph("b")), "Back"))
+        // the quest panel (b-maproom-quests; its buttons carry A / X / Y: the user, 2026-11-17). fix/maplist-up (the user's pick
+        // "Always to the list"): no "Into the quest" - on the map D-pad right Quests (the list), the right stick Scroll while its text
+        // is longer than its box, B Close; in the list the list's own prompts with the same two added
+        val panelTail = if (qp.isOpen) listOfNotNull(Prompt(listOf(MapRoomKeys.ZOOM_GLYPH), "Scroll").takeIf { panelScrolls() },
+            Prompt(listOf(glyph("b")), "Close")) else emptyList()
+        if (qp.isOpen && region == MapRoomKeys.Region.MAP && !modal())
+            return listOfNotNull(prompt(MapRoomKeys.Prompt.QUESTS).takeIf { keyCtx().listHasQuests }) + panelTail
         if (psOpen) return emptyList()              // pm1: the menu's own buttons carry their glyphs
         if (skipOpen) return listOf(Prompt(listOf(glyph("a")), "Select"), Prompt(listOf(glyph("b")), "Close"))
         if (confirmId != 0) return emptyList()      // the question's own buttons say A Yes / B No (UI Art: the clutter rule)
@@ -2645,9 +2878,15 @@ class WorldMapRoomView(context: Context) : View(context) {
                     if (psMenuCan()) out += Prompt(listOf(glyph("x")), PolestarTab.TAB)
                     if (psSkipsCan()) out += Prompt(listOf(glyph("y")), SKIP_WORD)
                 }
+                // the custom pin's row: A Focus / Unfocus, X Clear pin
+                MapQuestBook.Row.Pin -> {
+                    out += Prompt(listOf(glyph("a")), if (CustomPin.focused) "Unfocus" else "Focus")
+                    out += Prompt(listOf(glyph("x")), CustomPin.CLEAR_WORD)
+                }
                 null -> {}
             }
-            out += back
+            // (no B Back: B is Home here, the room bar's swirl carries it; fix/room-glyphs - but B closes an open quest panel first)
+            out += panelTail
             out += Prompt(listOf(glyph("left")), "World Map")
             return out
         }
@@ -2667,6 +2906,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         MapRoomKeys.Prompt.HIDE_QUESTS -> Prompt(listOf(glyph("x")), "Hide quests")
         MapRoomKeys.Prompt.MORE -> Prompt(listOf(glyph("y")), "More")
         MapRoomKeys.Prompt.ZOOM -> Prompt(listOf(MapRoomKeys.ZOOM_GLYPH), "Zoom")
+        MapRoomKeys.Prompt.SET_PIN -> Prompt(listOf(glyph("a")), CustomPin.SET_WORD)
+        MapRoomKeys.Prompt.CLEAR_PIN -> Prompt(listOf(glyph("a")), CustomPin.CLEAR_WORD)
     }
 
     /**
@@ -2854,7 +3095,10 @@ class WorldMapRoomView(context: Context) : View(context) {
             "rb" -> "shp_rshoulder"; "right" -> "shp_right"; "left" -> "shp_left"; "down" -> "shp_down"; else -> "shp_up" }
         else -> when (k) {
             "a" -> "rev_a"; "b" -> "rev_b"; "x" -> "rev_x"; "y" -> "rev_y"; "lb" -> "rev_lshoulder"; "rb" -> "rev_rshoulder"
-            "right" -> "rev_right"; "left" -> "rev_left"; "down" -> "rev_down"
+            // fix/room-glyphs (the user: "the left and right button glyphs are missing for map and quests"): the kit has no rev_left /
+            // rev_right / rev_down, so "D-pad right Quests", "D-pad left World Map" and the Dungeons button drew no button: the
+            // Nintendo set's D-pad is the generic one, as Home's map (MapView.glyph) and gen_up here always had it
+            "right" -> "gen_right"; "left" -> "gen_left"; "down" -> "gen_down"
             else -> "gen_up" }
     }
 
@@ -3051,6 +3295,8 @@ class WorldMapRoomView(context: Context) : View(context) {
 
     /** one press; true = B with nothing left to close or step back from (the room leaves) */
     private fun key(k: String): Boolean {
+        // feat/dungeon-atlas: the Dungeons mode takes every press while it shows; B on its list is the map again (not Home)
+        if (dungeons.on) { dungeons.host = journalHost; if (dungeons.key(k)) syncB(); return false }
         // pm1: the Polestar menu, then the skip choice, take every press while they show
         if (psOpen) { psKey(k); return false }
         if (skipOpen) { stepChoice.key(k); return false }
@@ -3058,8 +3304,11 @@ class WorldMapRoomView(context: Context) : View(context) {
             when (k) { "PAD1" -> confirmAbandon(); "PAD2", "PAD4" -> confirmId = 0 }
             return false
         }
-        // the quest panel (b-maproom-quests): Right into it, Up / Down / A in it, Left / B out, B on the map closes it
-        if (qp.isOpen && qp.key(k)) return false
+        // the quest panel (b-maproom-quests): its A / X / Y on its own quest, B closes it. fix/maplist-up (the user's pick on 1.0.49,
+        // "Always to the list": "Pressing up on the dpad in my map home menu is not letting me scroll up on the quests like it should?"):
+        // the D-pad is never the panel's - Right is the quest list even with the panel open (it was "Into the quest", and Up / Down then
+        // scrolled its text while the list's row looked selected); the panel follows the list's quest; its text scrolls on the right stick
+        if (qp.isOpen && k !in DPAD && qp.key(k)) return false
         if (optQuest != 0) {
             val os = opts(optQuest)
             when (k) {
@@ -3108,7 +3357,9 @@ class WorldMapRoomView(context: Context) : View(context) {
             MapRoomKeys.Do.ToList -> {
                 region = MapRoomKeys.Region.LIST
                 val rows = listRows()
-                val onLit = rows.indexOfFirst { it is MapQuestBook.Row.Quest && it.id == hoverQuest }
+                // fix/maplist-up: with the quest panel open, onto its quest's row (showInList opened its group)
+                val want = if (qp.isOpen) qp.id else hoverQuest
+                val onLit = rows.indexOfFirst { it is MapQuestBook.Row.Quest && it.id == want }
                 listIndex = if (onLit >= 0) onLit else rows.indexOfFirst { it is MapQuestBook.Row.Quest }.coerceAtLeast(0)
                 setListCursor(follow = false)
             }
@@ -3131,12 +3382,30 @@ class WorldMapRoomView(context: Context) : View(context) {
             is MapRoomKeys.Do.TrackFocus -> trackFocus(d.quest)
             is MapRoomKeys.Do.ToggleTrack -> toggleTrack(d.quest)
             is MapRoomKeys.Do.ListMove -> moveQuest(d.d)
+            MapRoomKeys.Do.SetPin -> pinHere()
+            MapRoomKeys.Do.ClearPin -> pinClear()
+            MapRoomKeys.Do.PinFocus -> pinToggle()
+            MapRoomKeys.Do.PinClear -> pinClear()
+            MapRoomKeys.Do.Dungeons -> openDungeons()
             MapRoomKeys.Do.None -> {}
         }
         return false
     }
 
     private fun moveQuest(d: Int) = moveList(d)
+    /** the open quest panel's text is longer than its box: the right stick scrolls it (fix/maplist-up) */
+    private fun panelScrolls(): Boolean = qp.isOpen && qp.contentH > qp.viewH + 1f
+
+    /** D-pad down / the Dungeons button: the mode, on the player's dungeon when inside one, else its list */
+    private fun openDungeons() {
+        val h = DungeonAtlas.here(dungeons.atlas, dungeons.run)
+        // the one Dungeon Journal (feat/dungeon-journal): the page or the list it was left on (the Quests room's tab may have moved
+        // it), the player's own dungeon first while they are in one
+        dungeons.host = journalHost
+        if (h != null) dungeons.openOn(h, auto = false)
+        else { if (dungeons.nav.view == DungeonAtlas.View.PAGE && dungeons.shownEntry() == null) dungeons.nav.view = DungeonAtlas.View.LIST; dungeons.open() }
+        syncB()
+    }
 
     /** A on a quest's disc (the user, 2026-11-17: "when clicking on one, it does not open to the quest in the left menu"): its group opens
      *  and the list's selection goes onto its row, brought into view; the cursor stays on the map (no follow: the map holds still) */
@@ -3192,6 +3461,19 @@ class WorldMapRoomView(context: Context) : View(context) {
     /** Y: the Next / Previous step choice under the row (pm3: [PolestarStepChoice], shared with Home's map) */
     private fun openSkips() { optQuest = 0; stepChoice.open() }
 
+    /**
+     * A SUB-VIEW'S WAY OUT IN ITS HEADER (pm2 review; fix/room-glyphs for the Dungeons mode): "B Back" in the legend's look at the
+     * header's right end, for a view whose B steps back inside the room (the Polestar menu, the Dungeons list and pages). Never in the
+     * bubble over the room bar: B that goes Home is the bar's swirl's own B (the user: "The back glyph in the map room is redundant").
+     * Returns the legend's width.
+     */
+    private fun headBack(c: Canvas, w: Float): Float {
+        val back = listOf(Prompt(listOf(glyph("b")), "Back"))
+        val lw = legendW(back)
+        drawLegend(c, back, w - 20f - lw / 2f, TOP / 2f)
+        return lw
+    }
+
     /** the Polestar menu over the whole room: its header, the Quests room's pane under it, a refusal's line in the header */
     private fun drawPsMenu(c: Canvas) {
         val m = psMenu
@@ -3201,15 +3483,13 @@ class WorldMapRoomView(context: Context) : View(context) {
         UiKit.header(c, w, PolestarTab.TAB, null, TOP)
         psPane.draw(c, w, h, TOP, PolestarPane.Frame(m.book, m.cur, m.rows(), m.picks(), m.fight(), held, psPressed, waiting = false))
         // pm2 review: the way out shows in the header (B Back: a sub-view one step, the list back to the map)
-        val back = listOf(Prompt(listOf(glyph("b")), "Back"))
-        val lw = legendW(back)
-        drawLegend(c, back, w - 20f - lw / 2f, TOP / 2f)
+        val lw = headBack(c, w)
         note?.takeIf { System.currentTimeMillis() - noteAt < 4000L }?.let { n ->
             val tp = UiKit.bodyPaint(22f, Theme.warn)
             val t = ellipsize(tp, Tr.t(n), w * 0.5f - lw)
             c.drawText(t, w - 40f - lw - tp.measureText(t), TOP * 0.62f, tp)
         }
-        postInvalidateDelayed(500L)                          // the keep-alive and the resting step's goals tick with the draws
+        redrawIn(500L)                          // the keep-alive and the resting step's goals tick with the draws
     }
 
     /** the skip choice under the Polestar row (the quest options' look: the kit's menu rows), above it near the bottom */
@@ -3242,6 +3522,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (e.action != MotionEvent.ACTION_UP) return true
         if (psOpen && psDragging) { psDragging = false; return true }
         val x = e.x; val y = e.y
+        if (dungeons.on) { dungeons.host = journalHost; dungeons.touch(x, y); if (!dungeons.on) syncB(); invalidate(); return true }
         val long = e.eventTime - downAt >= LONG_PRESS_MS
         // pm1: the Polestar menu: a button presses its key, a row selects it, the header goes back to the map
         if (psOpen) {
@@ -3283,6 +3564,7 @@ class WorldMapRoomView(context: Context) : View(context) {
             syncB(); invalidate(); return true
         }
         if (funnelR.contains(x, y)) { menuOpen = true; menuSel = 0; syncB(); invalidate(); return true }
+        if (dungeonsR.contains(x, y) && !modal()) { openDungeons(); invalidate(); return true }
         checkHits.firstOrNull { it.first.contains(x, y) }?.let { (_, id) -> toggleTrack(id); invalidate(); return true }
         rowHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) ->
             when (val r = listRows().getOrNull(i)) {
@@ -3301,6 +3583,12 @@ class WorldMapRoomView(context: Context) : View(context) {
                     else if (sel) { if (psMenuCan()) openPsMenu() }
                     else setListCursor(follow = false)
                 }
+                // the custom pin's row: a touch selects it, a second one focuses / unfocuses it (A), a long press clears it (X)
+                MapQuestBook.Row.Pin -> {
+                    val sel = listIndex == i && region == MapRoomKeys.Region.LIST
+                    region = MapRoomKeys.Region.LIST; listIndex = i; setListCursor(follow = false)
+                    if (long) pinClear() else if (sel) pinToggle()
+                }
                 null -> {}
             }
             syncB(); invalidate(); return true
@@ -3312,6 +3600,12 @@ class WorldMapRoomView(context: Context) : View(context) {
             ccx = uxc(x).coerceIn(0f, 1f); ccy = uyc(y).coerceIn(0f, 1f)
             keepOffLegend()
             updateHover()
+            // a long press (a tap moves the cursor): on an empty spot the custom pin, on the pin its clearing; on a thing, as a tap
+            if (long) when (MapRoomKeys.pinPress(keyCtx())) {
+                CustomPin.Press.SET -> { pinHere(); syncB(); invalidate(); return true }
+                CustomPin.Press.CLEAR -> { pinClear(); syncB(); invalidate(); return true }
+                CustomPin.Press.PASS -> {}
+            }
             val hit = currentThing()
             // an untracked quest's grey disc opens at once in the list and the panel, as A does (the user, 2026-11-17: "when clicking on
             // one, it does not open to the quest in the left menu so its confusing on that its not tracked"), never tracking it
@@ -3333,6 +3627,10 @@ class WorldMapRoomView(context: Context) : View(context) {
     }
 
     companion object {
+        /** fix/maplist-up: the open quest panel's text under the right stick, px a second at full tilt */
+        const val PANEL_STICK_PX_S = 900f
+        /** the D-pad's four: never the quest panel's (the user's pick "Always to the list") */
+        private val DPAD = setOf("PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT")
         /** a continent's painting fades into its smooth copy from this many screen px a picture px (all of it by twice that) */
         const val SOFT_FROM = 3f
         const val SOFT_W = 64
@@ -3357,6 +3655,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         const val CRUMB_TEXT = 27f         // one label size for every row of it
         const val LINK_ALPHA = 170         // the hovered marker's row: the game's quest-log glow, softer than the list's gold box
         const val TIP_W = 420f             // the lit quest's tooltip (UI Art: ~420 px)
+        /** the custom pin's height on the map (CustomPinArt) */
+        const val PIN_PX = 56f
         const val GOSSIP_PX = GuardFlag.GAME_PX * 1.8f   // the guard's flag: the game's 16 px pin at our scale (UI Art: x1.8)
         const val HEAD_H = 56f            // a zone header (the game's ListHeaderVisualTemplate)
         const val HEAD_CAP = 30f / 56f    // its 3-slice ends

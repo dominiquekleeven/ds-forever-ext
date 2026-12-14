@@ -69,6 +69,25 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
     private fun playable(q: StreamQuality = quality) = StreamQuality.forDevice(q, q.fps != 120 || can120(q))
     /** the running stream's frame rate (the refresh it asked for) */
     private var streamFps = 0
+    /** stream smoothness (StreamSmooth.kt): the Wi-Fi low-latency lock, held only from a stream's start to its end */
+    private val wifiLock by lazy { StreamWifiLock(activity) }
+    /** the PC search (mDNS) is stopped for the running stream ("discovery: paused"); started again when it ends */
+    private var discoveryPaused = false
+    /** the stats line's last reading (null = not streaming) and the running stream's RFI words */
+    private var statsLast: StatsSnap? = null
+    @Volatile private var smoothLabel = ""
+    private val statsTick = object : Runnable {
+        override fun run() {
+            val v = liveVideo ?: return
+            val a = statsLast ?: return
+            val b = v.snap(android.os.SystemClock.elapsedRealtime())
+            val rtt = try { if (MoonBridge.loaded) MoonBridge.getEstimatedRttInfo() else -1L } catch (_: Throwable) { -1L }
+            val (link, rssi) = StreamStats.wifiLink(activity)
+            Log.i(TAG, StreamStats.line(a, b, rtt, link, rssi, smoothLabel + if (wifiLock.held) ", wifi lock" else ""))
+            statsLast = b
+            main.postDelayed(this, StreamStats.EVERY_MS)
+        }
+    }
 
     private lateinit var surface: SurfaceView
     /** black round the zoomed window; a touch on the black goes nowhere */
@@ -97,6 +116,22 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         override fun tested(): StreamTest? = bandTest
         override fun restartsOnClose(): Boolean = bandOpen && screen == Screen.STREAMING && session != null && quality != qualityAtOpen
         override fun say(line: String): String = TestView.trHead(line)
+        override fun pairAnother() { main.post { pairAnother("Stream settings") } }
+    }
+
+    /**
+     * PAIR ANOTHER PC (issue 688, the player: "cannot stream from a computer after connecting to different pc. Just says it cannot
+     * find my PC and gives no option to put in a code"): the code entry on the top screen at once, whatever the remembered PC does -
+     * the retries stop, the remembered PC stays until a new pairing replaces it. From the problem screen's X and Stream settings.
+     */
+    private fun pairAnother(from: String) {
+        if (!isOpen) return
+        Log.i(TAG, "pair another PC ($from)")
+        main.removeCallbacks(retryTick); retryAt = 0
+        stopStream("pair another PC")
+        pairing.reset()
+        show(Screen.PAIRING)
+        showPc()
     }
     private var screen = Screen.CONNECTING
     private var beforeQuality = Screen.CONNECTING
@@ -142,7 +177,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         overlay = FrameLayout(activity)
         view.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         pairing = PairingView(activity, onPair = { pair(it) }, onBack = { back() }, onQuality = { openQuality() }, onPcStep = { stepPc(it) })
-        status = StatusView(activity, onRetry = { retryNow(byHand = true) }, onPairAgain = { show(Screen.PAIRING) }, onQuality = { openQuality() }, onBack = { back() })
+        status = StatusView(activity, onRetry = { retryNow(byHand = true) }, onPairAgain = { pairAnother("a tap") }, onQuality = { openQuality() }, onBack = { back() })
         overlay.centered(pairing, 640f)
         overlay.centered(status, 760f)
         // "Starting WoW on your PC…" over the stream (S3's wow message)
@@ -287,7 +322,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         banner.visibility = View.VISIBLE
         banner.bringToFront()
         if (state == "start_failed") main.postDelayed(hideBanner, 12_000)
-        if (screen == Screen.CONNECTING) status.show("Connecting to ${host?.name ?: "the PC"}…", text, "", withButtons = false)
+        if (screen == Screen.CONNECTING) status.show("Connecting to ${host?.name ?: "the PC"}…", text, "", withButtons = false, pairOnly = true)
     }
 
     /** Streaming's top screen came up: the mode, discovery, then the pairing screen or straight to the PC */
@@ -301,7 +336,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         discovery = Discovery(activity, preferSubnet = { NetProbe.subnet(activity) }) { pcs -> found = pcs; onFound() }.also { it.start() }
         watchNetwork()
         if (!MoonBridge.loaded) { problem("Streaming isn't in this build", "This DS Forever was built without Moonlight's core.", auto = false); return }
-        if (host == null) show(Screen.PAIRING) else { show(Screen.CONNECTING); status.show("Connecting to ${host!!.name}…", "", "", withButtons = false); connect() }
+        if (host == null) show(Screen.PAIRING) else { show(Screen.CONNECTING); status.show("Connecting to ${host!!.name}…", "", "", withButtons = false, pairOnly = true); connect() }
     }
 
     /** it went (back to the chooser, or the activity is gone): the stream, discovery and the bridge stop; the mode is Local again */
@@ -388,26 +423,32 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
     }.getOrDefault(null to emptySet())
 
     /**
-     * The game account the PC's WoW remembers (the user's pick 2026-11-17, "Yes, remember it"), as Settings > Game account says:
-     * "Ask each time" sends nothing to remember; "Remembered" sends the pick the Thor's own Config.wtf remembers, if any (an account
-     * name: never logged)
+     * The Thor's remembered game account for DS Forever Desktop (the user's pick 2026-11-17, "Yes, remember it"), as Settings > Game
+     * account says: "Ask each time" sends nothing; "Remembered" sends the pick the Thor's own Config.wtf remembers, if any (an account
+     * name: never logged). Desktop uses it only to find the WTF/Account folder our settings tables follow: since the user's ruling
+     * 2026-11-23 it writes nothing into the PC's Config.wtf
      */
     private fun gameAccount(): BridgeProtocol.GameAccount {
         com.jrees.wowcompanion.Settings.init(activity)
         if (com.jrees.wowcompanion.Settings.gameAccountAsk) return BridgeProtocol.GameAccount(ask = true)
         val root = runCatching { com.jrees.wowcompanion.GameFiles.gameRoot(activity) }.getOrNull()
-        // A (the user's ruling 2026-11-20): the Thor's marked list, else the learned pick alone ("!WoW2|"); Desktop writes it into the
-        // PC's Config.wtf only where the PC remembers no pick of its own (WowAccount.Apply)
+        // A (the user's ruling 2026-11-20): the Thor's marked list, else the learned pick alone ("!WoW2|"), for Desktop's settings
+        // follow (WowSvSync.PickAccount); never written into the PC's Config.wtf (the user's ruling 2026-11-23)
         val list = root?.let { com.jrees.wowcompanion.GameConfigWtf.rememberedAccountList(it) }
             ?: com.jrees.wowcompanion.Settings.gameAccountPick?.let { com.jrees.wowcompanion.GameConfigWtf.accountListValue(null, it) }
         return BridgeProtocol.GameAccount(ask = false, list = list)
     }
 
-    /** this Thor's own UI scale lines (Config.wtf's useUiScale / uiScale, values only in the log); null = none, the PC's stays */
+    /** the UI scale this Thor's game shows at its Render size (issue 647, the owner's ruling 2026-12-02 "Thor's scale wins":
+     *  GameConfigWtf.streamUiScale - its own slider, else the game's default at the Thor's lines, which is now sent too) */
     private fun thorUiScale(): Map<String, String>? {
-        val root = runCatching { com.jrees.wowcompanion.GameFiles.gameRoot(activity) }.getOrNull() ?: return null
-        val s = com.jrees.wowcompanion.GameConfigWtf.uiScale(root)
-        Log.i(TAG, "UI scale for the PC's stream: " + (s?.entries?.joinToString(", ") { "${it.key} ${it.value}" } ?: "none in Config.wtf (the PC's stays)"))
+        val root = runCatching { com.jrees.wowcompanion.GameFiles.gameRoot(activity) }.getOrNull()
+        val lines = runCatching { com.jrees.wowcompanion.Settings.init(activity); com.jrees.wowcompanion.Settings.renderSize }
+            .getOrDefault(com.jrees.wowcompanion.RenderSize.DEFAULT)
+        val own = root?.let { com.jrees.wowcompanion.GameConfigWtf.uiScale(it) }
+        val s = com.jrees.wowcompanion.GameConfigWtf.streamUiScale(root, lines)
+        Log.i(TAG, "UI scale for the PC's stream: " + (s?.entries?.joinToString(", ") { "${it.key} ${it.value}" } ?: "none (the PC's stays)") +
+            " (the Thor's ${lines}p, " + (own?.entries?.joinToString(", ") { "${it.key} ${it.value}" } ?: "the game's default") + ")")
         return s
     }
 
@@ -517,7 +558,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         main.removeCallbacks(retryRoute)
         main.removeCallbacks(portsTick); portsWait = null
         show(Screen.CONNECTING)
-        status.show("Connecting to ${h.name}…", quality.label, "", withButtons = false)
+        status.show("Connecting to ${h.name}…", quality.label, "", withButtons = false, pairOnly = true)
         val thorNet = NetProbe.subnet(activity)
         val seen = found.filter { (h.desktopId.isNotEmpty() && it.desktopId == h.desktopId) || (h.uuid.isNotEmpty() && it.sunshineId == h.uuid) }
             .map { it.address }
@@ -617,17 +658,22 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         streamFps = q.fps
         worker.execute {
             val id = store.identity()
+            // stream smoothness: reference-frame invalidation for HEVC / AV1 on a decoder that qualifies, unless it tripped on this build
+            val offWhy = RfiStore.offWhy(activity)
+            val caps = RfiPolicy.capabilities(q.codec, offWhy == null, VideoDecoder.rfiOk("video/hevc"), VideoDecoder.rfiOk("video/av01"))
+            val label = RfiPolicy.label(caps, offWhy ?: RfiPolicy.offReason(q.codec))
             main.post {
                 if (session != null || !surfaceReady || !isOpen) return@post
                 val video = VideoDecoder(surface.holder.surface).also { liveVideo = it }
+                smoothLabel = label
                 session = StreamSession(h, id, q, video, AudioOut(q.audioOnThor), events, mode = mode,
-                    httpPort = { host?.httpPort?.takeIf { it > 0 } ?: h.httpPort }).also { it.start() }
+                    httpPort = { host?.httpPort?.takeIf { it > 0 } ?: h.httpPort }, videoCapabilities = caps, capsLabel = label).also { it.start() }
             }
         }
     }
 
     private val events = object : StreamSession.Events {
-        override fun stage(text: String) = main.post { if (screen == Screen.CONNECTING) status.show("Connecting to ${host?.name ?: "the PC"}…", text, "", false) }.let {}
+        override fun stage(text: String) = main.post { if (screen == Screen.CONNECTING) status.show("Connecting to ${host?.name ?: "the PC"}…", text, "", false, pairOnly = true) }.let {}
         override fun started(width: Int, height: Int) = main.post { onStarted(width, height) }.let {}
         override fun ended(error: Int, notPaired: Boolean, message: String) = main.post { onEnded(error, notPaired, message) }.let {}
         override fun poorConnection(poor: Boolean) {}
@@ -638,6 +684,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         heal.reset()
         main.removeCallbacks(healTimeout)
         if (streamFps >= 100) StreamRate.request(activity, surface.holder.surface, streamFps)
+        smoothStart()
         padSent = 0
         show(Screen.STREAMING)
         val k = StreamKeys(MoonBridge.INPUT, w, h).also { keys = it }
@@ -649,6 +696,16 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         // and the PC is put back by Desktop, then the stream and the bridge stop
         SetupBridge.endSession = { why, asked, done -> main.post { endSession(why, asked, closeOnAck = true, then = done) } }
         SetupBridge.endStream = { main.post { endSession("the menu's Exit game", false) { back() } } }
+        // feat/exit-now: the Menu's Exit game closes DS Forever at once (ExitNow): Desktop told (it closes the PC's WoW and puts the PC
+        // back on its own), the send bounded, the stream and the bridge stopped; nothing waits for Desktop's word
+        SetupBridge.quitStream = { boundMs ->
+            val b = bridge
+            val sent = java.util.concurrent.atomic.AtomicBoolean(false)
+            val t = Thread({ sent.set(runCatching { b?.endSession(false) == true }.getOrDefault(false)) }, "dsf-stream-quit").apply { isDaemon = true; start() }
+            runCatching { t.join(boundMs) }
+            Log.i(TAG, "exit now: end_session ${if (sent.get()) "sent: Desktop closes WoW and puts the PC back on its own" else "not sent (no bridge connection, or not within $boundMs ms)"}")
+            main.post { stopStream("Exit game: DS Forever closes"); runCatching { bridge?.stop() } }
+        }
         touchMouse = StreamTouch(MoonBridge.INPUT, view.width, view.height, w, h,
             android.view.ViewConfiguration.get(activity).scaledTouchSlop.toFloat()) { ms, r -> main.postDelayed(r, ms) }
         try { MoonBridge.sendControllerArrivalEvent(0, 1, MoonBridge.LI_CTYPE_XBOX, StreamPad.SUPPORTED,
@@ -664,6 +721,10 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         val wasStreaming = screen == Screen.STREAMING
         val mode = session?.mode
         val failedStage = session?.failedStage.orEmpty()
+        // stream smoothness, the safe default: an RFI stream that may have gone wrong because of it turns RFI off on this Thor
+        session?.let { s -> liveVideo?.let { v ->
+            RfiPolicy.trips(s.videoCapabilities, error, v.decoderErrors, v.framesOut, v.codecMime)?.let { why -> worker.execute { RfiStore.trip(activity, why) } }
+        } }
         teardown()
         Log.i(TAG, "stream ended ($error, paired ${!notPaired}): $message; " + PadNote.sent(padSent, padDriver))
         if (!isOpen) return
@@ -692,7 +753,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
     private fun diagnose(message: String) {
         val h = host ?: return show(Screen.PAIRING)
         show(Screen.PROBLEM)
-        status.show("Checking the connection…", message, "", withButtons = false)
+        status.show("Checking the connection…", message, "", withButtons = false, pairOnly = true)
         val seen = found
         worker.execute {
             val reason = Diagnosis.reason(NetProbe.probe(activity, h, seen))
@@ -835,9 +896,10 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         seen = false
         if (streamFps >= 100) StreamRate.release(activity, surface.holder.surface)
         streamFps = 0
+        smoothStop()
         SetupBridge.openPcKeyboard = null
         SetupBridge.exitStream = null
-        SetupBridge.endSession = null; SetupBridge.endStream = null
+        SetupBridge.endSession = null; SetupBridge.endStream = null; SetupBridge.quitStream = null
         boardByHand = false
         board(false)
         touchMouse?.cancel(); touchMouse = null
@@ -847,6 +909,29 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         if (keys != null) { pad.clear(); try { sendPad() } catch (_: Throwable) {} }
         keys = null
         DsForeverScreen.current?.detachGame()
+    }
+
+    /**
+     * STREAM SMOOTHNESS at a stream's start (StreamSmooth.kt; the user's picks 2026-11-23): the Wi-Fi low-latency lock, the PC search
+     * stopped (Moonlight stops polling during a stream), the stats line every 5 s
+     */
+    private fun smoothStart() {
+        Log.i(TAG, wifiLock.acquire())
+        if (discovery != null && !discoveryPaused) { discovery?.stop(); discoveryPaused = true; Log.i(TAG, "discovery: paused for the stream") }
+        main.removeCallbacks(statsTick)
+        statsLast = liveVideo?.snap(android.os.SystemClock.elapsedRealtime())
+        main.postDelayed(statsTick, StreamStats.EVERY_MS)
+    }
+
+    /** its end (every end: stop, Home, a pause, the screen closing, a lost connection): the lock let go, the search back while open */
+    private fun smoothStop() {
+        main.removeCallbacks(statsTick)
+        statsLast = null
+        wifiLock.release("the stream ended").takeIf { it.isNotEmpty() }?.let { Log.i(TAG, it) }
+        if (discoveryPaused) {
+            discoveryPaused = false
+            if (isOpen) { discovery?.start(); Log.i(TAG, "discovery: on again") }
+        }
     }
 
     // ---------------------------------------------------------------- pairing
@@ -1342,7 +1427,9 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         }
         if (gamepad && StreamPad.isPadKey(e.keyCode)) {
             // one of our pop-ups asks (the sign-in's, the report notice): A, B and the D-pad do nothing for the game
-            if (PopupHold.holdsKey(SetupBridge.holdsGamePad(), e.keyCode, down, SetupBridge.wheelHolds())) return true
+            // a tabbed room owns L / R (its tab row, the user 2026-11-25): the bumper press never reaches the PC's game either
+            if (PopupHold.holdsKey(SetupBridge.holdsGamePad(), e.keyCode, down, SetupBridge.wheelHolds(),
+                    SetupBridge.roomShoulderPress(e.keyCode, down, e.repeatCount), trigger = SetupBridge.roomTriggers)) return true
             if (e.repeatCount > 0) return true
             if (pad.key(e.keyCode, down)) sendPad()
             return true
@@ -1366,7 +1453,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         Screen.TEST -> testView?.pad(code) == true
         Screen.PROBLEM, Screen.CONNECTING, Screen.PIN -> when (code) {
             KeyEvent.KEYCODE_BUTTON_A -> { if (screen == Screen.PROBLEM) retryNow(byHand = true); true }
-            KeyEvent.KEYCODE_BUTTON_X -> { stopStream("pair again"); show(Screen.PAIRING); true }
+            KeyEvent.KEYCODE_BUTTON_X -> { pairAnother("X"); true }
             KeyEvent.KEYCODE_BUTTON_Y -> { openQuality(); true }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { back(); true }
             else -> false

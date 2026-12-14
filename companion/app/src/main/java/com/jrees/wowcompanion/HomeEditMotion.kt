@@ -182,6 +182,13 @@ class HomeEditMotion {
         envSet(k, if (on && !leaving) 1f else 0f, now, Motion.WIGGLE_IN, DROP_WIGGLE_AFTER)
     }
 
+    /** feat/extras-polish: [k] laid [dx] px further along than it was drawn (its row's order changed): it glides there from where it
+     *  stood (the offset, its speed carried, springs to 0 on the cursor's spring: the room bar's glide's pace) */
+    fun slide(k: Int, dx: Float, now: Long) {
+        if (k !in 0 until KEYS || dx == 0f) return
+        offX[k].jump(offX[k].value(now) + dx, 0f, offX[k].velocity(now), now, Motion.CURSOR_ZETA, Motion.CURSOR_W)
+    }
+
     /** the lift's share now (0 .. 1: the shadow, the depth) of [k] */
     fun liftK(k: Int, now: Long): Float = if (k in 0 until KEYS && on) liftShare(lift[k].value(now)) else 0f
     private fun liftShare(v: Float) = ((v - 1f) / (Motion.LIFT / Motion.REST_SCALE - 1f)).coerceIn(0f, 1f)
@@ -298,9 +305,18 @@ class HomeEditMotion {
         @JvmField val PLUS_ROOM: Int = roomKey(Room.values().size)
         /** P2 (the user's ruling 2026-11-22): the clock's extras wiggle as apps, each on its own key (its place in
          *  HomeEditModel.EXTRA_KEYS: the key stays whatever else is shown), the extras' "+" spot after them; past the room bar's keys */
-        private const val EXTRA0 = 32
+        //  (the 1610 merge: 34, was 32 - the Legacy and Collections rooms made 17 rooms, keys 16-32 and the room bar's "+" 33)
+        private const val EXTRA0 = 34
         fun extraKey(i: Int): Int = (EXTRA0 + i).coerceAtMost(KEYS - 1)
         @JvmField val PLUS_EXTRA: Int = extraKey(HomeEditModel.EXTRA_KEYS.size)
+        /** HOME'S DAMAGE METER (a player, 2026-11-08): its widget's own key - every key under the rooms' is an EditStop's already, so
+         *  the first after the extras' "+" spot (never a room's or an extra's) */
+        @JvmField val METER: Int = PLUS_EXTRA + 1
+        /** HOME MODULES: the Buffs module's and the band's trash's own keys, after the damage meter's */
+        @JvmField val BUFFS: Int = METER + 1
+        @JvmField val TRASH: Int = METER + 2
+        /** HOME'S BAGS WIDGET (2026-12-08): its own key after the trash's (still under [KEYS]) */
+        @JvmField val BAGS: Int = METER + 3
         /** the pops */
         const val MENU = 0
         const val SHEET = 1

@@ -53,12 +53,19 @@ object SetupFlow {
         val addonsProblem: String? = null,
         /** the dependency add-ons' line (QuestieDB ...), null = not checked yet */
         val dependencies: String? = null,
+        /** a third-party add-on still on its way (ThirdPartyAddons.getting: Polestar, Spoken and its packs, Manners); null = all in */
+        val addonsGet: AddonsGet? = null,
         /** the optional interiors step's line, null = no such step registered (the release ships without it) */
         val indoor: String? = null,
+        /** D1 (2026-11-23): the interiors step is finished (every building built or turned down by its rule): the row turns green */
+        val indoorDone: Boolean = false,
         /** the client build line, null = not checked yet */
         val client: String? = null,
         /** the newer client build when the local one is out of date */
         val gameOutdated: String? = null,
+        /** the check for a game update could not be made (no answer from Blizzard's patch server, or one the app cannot read): said
+         *  so, never taken for "up to date" (Tarnn's fork d1bbfb04: a game a build behind finds "No realms available") */
+        val updateCheckFailed: Boolean = false,
         /** a newer app version, until "Later" */
         val appUpdate: String? = null,
         /** the app's own update line (AppUpdate.line: "DS Forever <ver>: up to date / update <ver> available / ... skipped (...)") */
@@ -70,6 +77,8 @@ object SetupFlow {
         val maps: Boolean? = null,
         /** the game ended abnormally (GameLife.note): the touch-only "The game closed" note; null = none */
         val gameClosed: String? = null,
+        /** SLEEP (2026-12-05, LidSleepRun.note): what Sleep did while the lid was closed ("Closed to cool down after 10 min"); null = none */
+        val sleepNote: String? = null,
         /** the game folder's Data is older than its build (DataStaleness), null = fine or not known; its plain message */
         val staleData: String? = null,
         /** a direct install short of room ([lowSpaceLine]); null = fine */
@@ -101,6 +110,8 @@ object SetupFlow {
         val polestarAsk: Boolean = false,
         /** Light 8 (the 8 GB Thors, DeviceTier.light8; the user's answer Q5 2026-11-21): the one-line tip before Play ([PLAY_TIP_8GB]) */
         val light8Tip: Boolean = false,
+        /** the device has been on [UPTIME_WARN_MS] or longer ([longUptimeDays]): its whole days, for [uptimeLine]; null = fine */
+        val uptimeDays: Long? = null,
     )
 
     enum class Action {
@@ -118,6 +129,8 @@ object SetupFlow {
         REPORT,
         /** the "The game closed" note: OK */
         GAME_CLOSED_OK,
+        /** Sleep's note on wake: OK (its Play is [PLAY]) */
+        SLEEP_OK,
         /** the low storage pop-up: OK (this run) */
         SPACE_OK,
         /** the out-of-date folder's pop-up: OK (this run) */
@@ -130,7 +143,9 @@ object SetupFlow {
          *  install kept and the region before it put back */
         STOP_UPDATE,
         /** #577: Repair game files (the damaged-files pop-up), and its result's OK */
-        REPAIR_GAME, REPAIR_OK
+        REPAIR_GAME, REPAIR_OK,
+        /** the update check failed ([Inputs.updateCheckFailed]): check again (its other button is Play, "Play anyway") */
+        CHECK_UPDATE_AGAIN
     }
     data class Button(val label: String, val action: Action, val enabled: Boolean = true)
     data class Prompt(val id: String, val title: String, val text: String, val buttons: List<Button>)
@@ -138,6 +153,38 @@ object SetupFlow {
     data class Screen(val prompt: Prompt?, val play: Button?, val line: String, val report: Button? = null)
 
     enum class Mark { OK, WAIT, BAD, OPTIONAL }
+
+    /**
+     * A THIRD-PARTY ADD-ON ON ITS WAY, for the Add-ons row (the user on test 1545, 2026-11-29: "Why does the screen show addons complete
+     * while downloading addons? It should show a progress bar there"): [kind] most pressing first, [name] with its version ("Polestar
+     * 0.4.3.1"), a running download's real [got] / [total] bytes, [more] = the other packages still to come.
+     */
+    data class AddonsGet(val kind: Kind, val name: String, val got: Long = -1, val total: Long = -1, val more: Int = 0) {
+        enum class Kind { DOWNLOADING, QUEUED, WIFI, SPACE, FAILED, NEXT_START }
+        /** the name the row shows: "+2" for the others (no words to translate) */
+        val shown: String get() = if (more > 0) "$name +$more" else name
+    }
+
+    /** "42 of 95 MB" / "0.6 of 1.5 GB": a download's bytes so far and its size, in the size's own unit */
+    internal fun ofSize(got: Long, total: Long): String {
+        val g = got.coerceIn(0, total.coerceAtLeast(0)); val t = total.coerceAtLeast(0)
+        return if (t >= 1_000_000_000L) "%.1f of %.1f GB".format(java.util.Locale.ROOT, g / 1e9, t / 1e9)
+        else "${(g + 500_000) / 1_000_000} of ${(t + 500_000) / 1_000_000} MB"
+    }
+
+    /**
+     * The Add-ons row while a third-party add-on is on its way: never "installed" with a tick then. [playOpen] = Play can start now (the
+     * downloads never hold it): the row says it is STILL downloading, so a player who presses Play knows it goes on behind the game.
+     */
+    fun addonsGetRow(g: AddonsGet, playOpen: Boolean): String = when (g.kind) {
+        AddonsGet.Kind.DOWNLOADING ->
+            "Add-ons: ${if (playOpen) "still downloading" else "downloading"} ${g.shown}: ${ofSize(g.got, g.total)}"
+        AddonsGet.Kind.QUEUED -> "Add-ons: ${if (playOpen) "still to download" else "waiting to download"} ${g.shown}"
+        AddonsGet.Kind.WIFI -> "Add-ons: ${g.shown} waits for Wi-Fi"
+        AddonsGet.Kind.SPACE -> "Add-ons: ${g.shown} needs more free space"
+        AddonsGet.Kind.FAILED -> "Add-ons: ${g.shown} stopped (see Settings > Add-ons)"
+        AddonsGet.Kind.NEXT_START -> "Add-ons: ${g.shown} goes in with Play"
+    }
     /** [full] = the top box shows all its words, never only its name ([terse]) */
     data class Check(val label: String, val mark: Mark, val full: Boolean = false)
 
@@ -148,6 +195,17 @@ object SetupFlow {
      */
     const val MAPS_WAIT = "Maps: build while the game is closed"
     const val MAPS_READY = "Maps: ready"
+
+    /**
+     * D1 (the user's pick, 2026-11-23: "Done when all mappable built"): the finished row, from the step's "Finished: 1,632 maps, 221
+     * places can't be mapped" - "Indoor maps finished: 1,632 maps, 221 places can't be mapped" (its terse name "Indoor maps finished")
+     */
+    fun indoorDoneRow(line: String): String = "$INDOOR_DONE: " + line.removePrefix("Finished: ").removePrefix("Finished")
+        .trimStart(':', ' ').ifEmpty { "ready" }
+    const val INDOOR_DONE = "Indoor maps finished"
+    /** the indoor maps' row while they build or wait (terse: these words alone; es / fr in the app's i18n). Issue 649 (the owner's
+     *  ruling, 2026-12-02: "Keep the grey, add 'plays fine without it'"): a grey row beside "Ready" read as blocked */
+    const val INDOOR_ROW = "Indoor maps (optional, plays fine without it)"
 
     /** the "DS Forever vX is out" pop-up holds Play until Update or Later (board b-update-blocks-play) */
     /**
@@ -244,14 +302,30 @@ object SetupFlow {
         val l = c.label
         return when {
             l == "Game folder" -> i.installBar
+            // 1545: the Add-ons row's bar while a third-party package downloads (its real bytes) or waits its turn, and while a package
+            // unpacks in the background step ("Installing add-ons: Spoken Quests 42%...")
+            l.startsWith("Add-ons:") && c.mark == Mark.WAIT && i.addonsGet != null -> i.addonsGet.let { g ->
+                when (g.kind) {
+                    AddonsGet.Kind.DOWNLOADING -> if (g.total > 0) (g.got.toFloat() / g.total).coerceIn(0f, 1f) else BAR_MOVING
+                    AddonsGet.Kind.QUEUED -> BAR_MOVING
+                    else -> null
+                }
+            }
+            addonsMoving(l) -> fraction(l) ?: BAR_MOVING
             l.startsWith("Game art:") -> if (i.art == Art.RUNNING) (i.artPercent / 100f).coerceIn(0f, 1f) else null
             l.startsWith("Client build:") -> if (i.updating) fraction(i.busy) ?: BAR_MOVING else null
             l.startsWith("DS Forever") -> i.busy?.takeIf { it.startsWith("Downloading the update") }?.let { fraction(it) }
             l.startsWith("Icons:") -> if (c.mark == Mark.OK || l.contains("all icons ready")) null else fraction(l.substringAfter(':'))
+            // 2026-11-24 ("show the bar ... on the first screen"): its count while it builds or waits; while it lists the buildings (no
+            // count yet) or builds with none, a moving bar
             l.startsWith("Indoor maps") -> if (c.mark == Mark.OK) null else fraction(l.substringAfter(':'))
+                ?: l.substringAfter(':').trim().let { if (it.startsWith("Building") || it.startsWith("Listing")) BAR_MOVING else null }
             else -> null
         }
     }
+
+    /** a third-party package going in: "Installing add-ons..." or (issue 648: an older version in) "Updating add-ons..." */
+    fun addonsMoving(l: String): Boolean = l.startsWith("Installing add-ons") || l.startsWith("Updating add-ons")
 
     /** "42%" -> 0.42, "(3/10)" or "300 / 1000" -> its share; null = no amount in [s] */
     fun fraction(s: String?): Float? {
@@ -270,6 +344,20 @@ object SetupFlow {
     /** LIGHT 8'S ONE-LINE TIP before Play (the 8 GB Thors only; the user's answer Q5 2026-11-21): in place of "Ready", Spanish and French in
      *  the app's i18n */
     const val PLAY_TIP_8GB = "Ready. Close other apps for smoother play"
+
+    /**
+     * UPTIME (upstream WoW Forever a2114e6, ported 2026-12-05): Wine's tick count follows the device's uptime, and once it passes
+     * 2^32 ms (about 49.7 days) the game's frame time stops: the login screen never fades in and nothing loads. A restart fixes it,
+     * so the start screen's line says so ahead of the limit. The device's whole days on, or null below [UPTIME_WARN_MS]
+     */
+    fun longUptimeDays(uptimeMs: Long): Long? = if (uptimeMs >= UPTIME_WARN_MS) uptimeMs / DAY_MS else null
+
+    private const val DAY_MS = 86_400_000L
+    /** a little under 2^32 ms, so the line shows before the clock stops rather than after */
+    const val UPTIME_WARN_MS = 48L * DAY_MS
+
+    /** the start screen's line for [longUptimeDays] (a template in the app's i18n: "%s" is the days) */
+    fun uptimeLine(days: Long): String = "On for $days days: restart the device before playing"
 
     /** issue #571: the status line of a game folder that has never run (Play starts its first run) */
     const val FIRST_RUN_LINE = "Play runs the game once first"
@@ -314,14 +402,21 @@ object SetupFlow {
     const val INSTALL_FREE_BYTES = 60_000_000_000L
 
     /** why a direct install can't start; null = it can */
+    /** the start screen's words when the check for a game update failed ([Inputs.updateCheckFailed]) */
+    const val UPDATE_CHECK_FAILED = "Update check failed"
+
     fun installRefusal(freeBytes: Long, metered: Boolean): String? = when {
         freeBytes < INSTALL_FREE_BYTES -> "Installing needs 60 GB free"
         metered -> "Installing needs Wi-Fi"
         else -> null
     }
 
+    /** Sleep's note ([Inputs.sleepNote]): its words, then Play (the launcher's own, null while the game runs) and OK */
+    fun sleepPrompt(note: String, play: Button?): Prompt = Prompt("sleep", note, "", listOfNotNull(play, Button("OK", Action.SLEEP_OK)))
+
     fun screen(i: Inputs): Screen {
-        if (i.gameRunning) return Screen(signInPrompt(i), null, "")
+        // Sleep's logout in a rested area (2026-12-05): the game waits at its character screen; the note until OK
+        if (i.gameRunning) return Screen(signInPrompt(i) ?: i.sleepNote?.let { sleepPrompt(it, null) }, null, "")
         // TEST8 13:24:46: during a restart the bottom's Play came back with the launcher and a launch started before the restart's own
         // (that one was refused as a duplicate). Between the close and the new game: the restart's line only, nothing to press
         if (i.restarting) return Screen(Prompt("signin", "Restarting the game to sign in…", "", emptyList()), null, "")
@@ -335,6 +430,8 @@ object SetupFlow {
             // 1.0.17 (the user: "if their last run crashed, then it submits a log"; pick "Ask: one-tap Send")
             i.lastCrash != null -> Prompt("lastcrash", LastRun.TITLE, LastRun.text(i.lastCrash),
                 listOf(Button("Send report", Action.CRASH_SEND), Button("Not now", Action.CRASH_DISMISS)))
+            // SLEEP (the user's ruling 2026-12-05): what Sleep did while the lid was closed, with a one-press Play (the launcher's)
+            i.sleepNote != null -> sleepPrompt(i.sleepNote, Button("Play", Action.PLAY, canPlay(i)))
             i.progress != null -> Prompt("progress", i.progress.title, i.progress.text, emptyList())
             // a region's build downloading or queued (the Menu's Switch): what it is, and the one way out (the old install is kept)
             i.regionSwitch != null && (i.updating || i.busy != null) -> Prompt("region", "Switching to ${i.regionSwitch}", "",
@@ -367,6 +464,10 @@ object SetupFlow {
             // update and remove the prompt"): the launcher starts it by itself (WoWForeverScreen); this only shows if it stopped
             i.gameOutdated != null -> Prompt("client", "Updating the game to ${i.gameOutdated}", "",
                 listOf(Button("Try again", Action.UPDATE_GAME, i.busy == null)))
+            // Tarnn's fork d1bbfb04 (2026-12-01): a failed check is never "up to date" (a build behind finds "No realms available"):
+            // said, with Try again and Play anyway (the launch goes on with the build on disk)
+            i.updateCheckFailed -> Prompt("checkfail", UPDATE_CHECK_FAILED, "",
+                listOf(Button("Try again", Action.CHECK_UPDATE_AGAIN, i.busy == null), Button("Play anyway", Action.PLAY, canPlay(i))))
             i.reportSaved != null && (i.loginSaved || i.loginSkipped) -> Prompt("report", i.reportSaved,
                 if ("was sent" in i.reportSaved) "Open the issue to see it." else "It is in Documents/DS Forever/reports. Open the GitHub issue to post it.",
                 listOf(Button("Open GitHub issue", Action.REPORT_OPEN), Button("Dismiss", Action.REPORT_DISMISS)))
@@ -385,7 +486,15 @@ object SetupFlow {
             Art.RUNNING -> if (i.artWhat.startsWith(TablesProgress.PREFIX)) i.artWhat else "Preparing the game art: ${i.artPercent}%"
             Art.IDLE -> if (i.firstRun && i.folderFound) FIRST_RUN_LINE else if (i.folderFound) "Checking the game art" else ""
             else -> ""
-        }.let { l -> if (l.isEmpty() && i.light8Tip && prompt == null && canPlay(i)) PLAY_TIP_8GB else l }
+        }.let { l ->
+            when {
+                l.isNotEmpty() || prompt != null -> l
+                // UPTIME: before the 8 GB tip (a game that never gets past its login screen outweighs a smoother one)
+                i.uptimeDays != null -> uptimeLine(i.uptimeDays)
+                i.light8Tip && canPlay(i) -> PLAY_TIP_8GB
+                else -> l
+            }
+        }
         return Screen(prompt, play, if (i.progress != null) "" else line, Button("Report a problem", Action.REPORT))
     }
 
@@ -445,11 +554,20 @@ object SetupFlow {
         })
         // the user's pick, 2026-11-16: the maps' own row right under the game art (it never holds Play: optional while they build)
         i.maps?.let { add(if (it) Check(MAPS_READY, Mark.OK, full = true) else Check(MAPS_WAIT, Mark.OPTIONAL, full = true)) }
+        // 1545 (the user: "Why does the screen show addons complete while downloading addons?"): a package unpacking in the background
+        // step, or a third-party add-on still on its way, is the row (all its words, its bar under it, never the tick); "installed"
+        // only once every add-on wanted is in. The downloads never hold Play (canPlay / checksPass do not read them)
+        val installing = i.dependencies?.takeIf { addonsMoving(it) }
         add(i.addonsProblem?.let { Check(it + (i.dependencies?.let { d -> "; $d" } ?: ""), Mark.BAD) }
+            ?: installing?.let { Check(it, Mark.WAIT, full = true) }
+            ?: i.addonsGet?.let { Check(addonsGetRow(it, canPlay(i)), Mark.WAIT, full = true) }
             ?: Check("Add-ons: ${if (i.addonsInstalled) "installed" else "installed with the first Play"}" +
                 (i.dependencies?.let { "; $it" } ?: ""), if (i.addonsInstalled) Mark.OK else Mark.WAIT))
-        i.indoor?.let { add(Check("Indoor maps (builds while the game is closed): $it", Mark.OPTIONAL)) }
+        // 2026-11-24 (the user: "show the bar and build on the first screen if people wait there"): it builds here now, so the row no
+        // longer says it waits for the game to close
+        i.indoor?.let { add(if (i.indoorDone) Check(indoorDoneRow(it), Mark.OK) else Check("$INDOOR_ROW: $it", Mark.OPTIONAL)) }
         i.client?.let { add(Check("Client build: $it", if (i.gameOutdated == null) Mark.OK else Mark.BAD)) }
+            ?: run { if (i.updateCheckFailed) add(Check("Client build: update check failed", Mark.BAD)) }
         // the app's own update: optional, never a warning (an update waits for the player's press on the bottom screen)
         i.appLine?.let { add(Check(it, if (it.endsWith("up to date")) Mark.OK else Mark.OPTIONAL)) }
         // 2026-11-04: the icons are part of the art Play waits for (AllIconsStep before Play): their row waits, never "optional"

@@ -2,7 +2,22 @@
 
 Community fork of [DS Forever](https://github.com/Jreese702/DS-Forever). Not an official upstream release.
 
-This version is **1.0.38-ext.18**, version code **1538**. Install the signed release over the existing Ext app without uninstalling or clearing data. The sections below retain earlier release history.
+This version is **1.0.53-ext.19**, version code **1539**. Install the signed release over the existing Ext app without uninstalling or clearing data. The sections below retain earlier release history.
+
+### Ext.19 upstream 1.0.53 integration
+
+- Integrate reviewed upstream changes through `v1.0.53`. This is an Ext test release, not an official upstream release.
+- Update controller hold and release handling, Unicode input, chat tabs, friend and guild views, dungeon tools, professions, Bags, and Home layout tools.
+- Add performance and memory controls, safe configuration writes, log trimming, and optional Direct audio. Standard audio stays the default.
+- Reduce loading-screen math cost without changing its light formulas or the 6 ms host-test budget. Rebuild the native renderer with the frame-generation lock fixes.
+- Build Direct audio from pinned public source. Include its source archive and build receipt with the release.
+- Keep current authentication. Do not add upstream account sign-out, account handover, or China-region sign-in.
+- Keep imported and System GPU drivers, Questie and TomTom, native navigation, native Auction House protections, Polestar settings and manual tracking, and logout-only saves.
+- Keep the 30 FPS + Lossless 2× defaults and independent measured FPS counters. Do not add experimental Mesa or DD-Turnip packages.
+- Companion set 533 updates the game bridge at the next full game launch. Close WoW fully first. Do not uninstall or clear app data.
+- Signed-build and automated test gates must pass before publication. Physical Thor gameplay, display, input, and battery use remain unverified. See [the integration record](UPSTREAM_1_0_53_EXT.md).
+- Final local checks passed: 4,933 companion tests with seven skips, all 428 selected app tests, 60 Python/Lua checks, and native host tests. The full companion run measured loading math at 2.48 ms.
+- Existing component rights questions remain in [the release notices](RELEASE_NOTICES.md). This test release is not legal clearance.
 
 ### Ext.18 selected upstream fixes
 

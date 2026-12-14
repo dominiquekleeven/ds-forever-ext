@@ -44,6 +44,18 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
     /** the Select tab's tap: true = turn Party mode on, false = off */
     var onTag: ((Boolean) -> Unit)? = null
 
+    /** HOME MODULES (the owner's pick 2026-12-01, "Full line under my row"): the Buffs module docked in Party - a line under YOUR row,
+     *  the well's full width, every class, solo too ([PartyLayout.LINE] high; 0 = none: the module elsewhere or off Home, single mode's
+     *  dock, the previews). Home sets it from the page's record; the solver lays the box with the same line */
+    var buffLine = 0f
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** the line laid now: none in single mode's dock (the modules stay off the top screen for now: the owner's scope, 2026-12-01) */
+    private fun lineNowH(): Float = if (dockGround) 0f else buffLine
+    /** the auras the line draws (Home's own: the very list the small map drew) */
+    var auras: HomeAuras? = null
+    /** a tap on the line: (debuff, the aura's index in the shown list) - Home opens the map's list on it */
+    var onBuffTap: ((Boolean, Int) -> Unit)? = null
+
     /** the tab's look and motion */
     val tab = SelectTab()
 
@@ -61,14 +73,23 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
     var stretch = false
         set(v) { if (field != v) { field = v; invalidate() } }
 
+    /** PARTY SIZING (2026-11-23): the rows' height Home laid for the player's picks when it is not [mode]'s own (88 at rest with Grows =
+     *  Whenever Party mode is on, 64 in a fight with Same size or Grows = Off, 56 with Shrink), null = [mode]'s; such rows size their
+     *  parts from their height (PartyLayout.fillIcon / fillName: the rest's look at 64, a Party fight's at 88) */
+    var sizedH: Float? = null
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** the plates' parts follow the rows' height (a Top fight's fill, a slide, or the picks' own height) */
+    private fun sizedParts(): Boolean = PartyLayout.filledParts(mode, stretch) || sizedH != null
+
     /** the module in this view's own px: the view's left (or, [tabRight], its right) is the screen's edge (the tab's place, m134); a
      *  Party-mode Top fight ([PartyLayout.Mode.FIGHT_TOP]) or a slide ([stretch]): the rows fill the view's height */
     fun module(): PartyLayout.Module {
         val n = live.party?.view?.size ?: 1
         val pet = live.party?.viewPet == true
         val rowH = if ((mode == PartyLayout.Mode.FIGHT_TOP || stretch) && height > 0)
-            PartyLayout.rowsFit(PartyModel.rows(n.coerceIn(1, PartyModel.MAX_N), pet).size, height.toFloat()) else PartyLayout.plateH(mode)
-        return PartyLayout.module(mode, n, pet = pet, top = 0f, left = 0f, right = width.toFloat(), tabRight = tabRight, rowH = rowH)
+            PartyLayout.rowsFit(PartyModel.rows(n.coerceIn(1, PartyModel.MAX_N), pet).size, height.toFloat(), lineNowH()) else sizedH ?: PartyLayout.plateH(mode)
+        return PartyLayout.module(mode, n, pet = pet, top = 0f, left = 0f, right = width.toFloat(), tabRight = tabRight, rowH = rowH,
+            line = lineNowH())
     }
 
     /** m150: a short word over the module (Smart Res refused in a fight), [NOTE_MS] */
@@ -89,11 +110,16 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
 
     private fun RectF.of(b: Box): RectF { set(b.l, b.t, b.r, b.b); return this }
 
+    /** the 1535 polish (the user: "The party mode box ... solid backgrounds and it needs to be way more see through"): standing in single
+     *  screen mode's party dock over the game - a see-through well and plates (the words and pictures as they are) */
+    var dockGround = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     override fun onDraw(c: Canvas) {
         val p = live.party ?: return
         val now = SystemClock.uptimeMillis()
         val m = module()
-        UiKit.module(c, RectF().of(m.well))
+        if (dockGround) UiKit.dockWell(c, RectF().of(m.well)) else UiKit.module(c, RectF().of(m.well))
         val on = p.onLive
         // m150: the box is counted over the add-on's entries; drawn over the view (a dead pet entry moves the party one on)
         val boxedAt = if (on) p.viewIndex(live.box.coerceIn(1, p.n) - 1) else -1
@@ -121,6 +147,7 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
             if (depth > 0f) pressEdge(c, at, depth)
         }
         if (pressUpAt != null && PartyLayout.pressDepth(now, pressDownAt, pressUpAt) <= 0f && fillAt(now) <= 0f) pressCell = -1
+        m.buffs?.let { drawLine(c, it) }
         drawTab(c, m.tag, now)
         noteText?.let { t -> if (now < noteUntil) drawNote(c, m, t) else noteText = null }
         if (tab.moving(now) || pressing || noteText != null) postInvalidateOnAnimation()
@@ -172,11 +199,43 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
     }
 
     private val nameP by lazy { UiKit.bodyPaint(24f, Color.WHITE) }
+
+    /** this frame's pet cell is the bare portrait (the strip stands beside it) */
+
+    private val pIcon = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val pAuraEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f }
+    private val pGrey = Paint().apply {
+        colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
+        alpha = 170
+    }
+    /** the drawn line (its touch) */
+    private var lineNow: BuffDraw.Laid? = null
+
+    /**
+     * HOME MODULES: the buff line under your row - a slim plate the plates' ink, the buffs from the left and the debuffs from the right
+     * (BuffDraw: the small map's icons, times, frames, greyed before a fight). One line; more go to "+N". In a fight: nothing (the
+     * space kept: "Hidden, keep the space")
+     */
+    private fun drawLine(c: Canvas, z: Box) {
+        pFill.shader = null; pFill.colorFilter = null; pFill.style = Paint.Style.FILL
+        pFill.color = Color.argb(if (dockGround) SinglePlayLayout.PLATE_ALPHA else 230, 14, 12, 10)
+        c.drawRoundRect(r.of(z), 6f, 6f, pFill)
+        val a = auras ?: run { lineNow = null; return }
+        lineNow = BuffDraw.strip(c, RectF(z.l + 8f, z.t, z.r - 8f, z.b), a, 1)
+        if (BuffDraw.lastCounting) redrawIn(1000L)            // the times count down
+    }
+
+    /** the aura under ([x], [y]) on the line: (debuff, index); the line's empty part: the buffs' list (false, 0); null = off the line */
+    private fun buffAt(m: PartyLayout.Module, x: Float, y: Float): Pair<Boolean, Int>? {
+        val z = m.buffs ?: return null
+        if (!z.contains(x, y)) return null
+        return BuffDraw.at(lineNow, x, y) ?: (false to 0)
+    }
     private val lvP by lazy { UiKit.bodyPaint(18f, Theme.dim) }
 
     private fun drawPlate(c: Canvas, p: Box, mem: PartyModel.Member, picked: Boolean, resOn: Boolean, fill: Float = 0f) {
         pFill.shader = null; pFill.colorFilter = null; pFill.style = Paint.Style.FILL
-        pFill.color = Color.argb(230, 14, 12, 10)
+        pFill.color = Color.argb(if (dockGround) SinglePlayLayout.PLATE_ALPHA else 230, 14, 12, 10)
         c.drawRoundRect(r.of(p), 6f, 6f, pFill)
         if (fill > 0f) holdFill(c, p, fill)                             // under the stripe, icon and name
         // m134 (the user, 2026-11-11: "the pet should ... not have the green dot"): a person's plate has the class stripe, the pet's none
@@ -193,7 +252,7 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
             pFill.style = Paint.Style.FILL
         }
         // the 11-22 review (rulings C / D): a Top fight's filled rows and a Top-screen slide's size their parts from the row's height
-        val sized = PartyLayout.filledParts(mode, stretch)
+        val sized = sizedParts()
         val ib = PartyLayout.icon(p, mode, sized)
         // the pet: its portrait (the game's GetPetIcon, m134) or nothing - never a drawn dot; a person: the role, else the class icon
         val icon = if (mem.isPet) mem.ic?.let { Icons.get(it) } else {
@@ -206,11 +265,15 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
         // glyph on a plate - the game's LB + button targeting hint (an A on your own plate) is gone with the chips; the pick targets
         val nx = if (mem.isPet && icon == null) p.l + 14f else PartyLayout.nameX(p, mode, sized)
         val room = PartyLayout.nameRoom(p, mode, sized) + (PartyLayout.nameX(p, mode, sized) - nx)
-        nameP.textSize = PartyLayout.nameSize(mode, p.h, sized)
+        // the tidy pass (SingleType): in single mode's party dock the names at the docks' one body size, the level at the small one
+        val dockType = dockGround && !sized
+        // the single layout editor: the party list's text x its own size (SingleLayout)
+        val dockK = if (dockType) SingleLayout.text(SingleLayout.Part.PARTY) else 1f
+        nameP.textSize = if (dockType) SingleType.BODY * dockK else PartyLayout.nameSize(mode, p.h, sized)
         nameP.color = if (mem.dead) Color.rgb(150, 150, 150) else col
         // the pet: its short name alone (m134: "its portrait/icon + short name"); a person: the level after the name
         val lv = if (mem.isPet) "" else mem.lv?.let { " $it" } ?: ""
-        lvP.textSize = PartyLayout.nameSize(mode, p.h, sized) * 0.72f
+        lvP.textSize = if (dockType) SingleType.SMALL * dockK else PartyLayout.nameSize(mode, p.h, sized) * 0.72f
         val lvW = if (lv.isEmpty()) 0f else lvP.measureText(lv)
         // the skull / plug's room only when it is drawn
         val name = fit(Tr.t(mem.n), nameP, (room - lvW - (if (mem.dead || mem.off) 40f else 0f)).coerceAtLeast(40f))
@@ -284,6 +347,8 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
 
     private var downCell = -1
     private var downTag = false
+    /** the strip's buff under the finger's down (HUNTER PET BUFFS), null = not on the strip */
+    private var downBuff: Pair<Boolean, Int>? = null
     private var downX = 0f
     private var downY = 0f
     private var longFired = false
@@ -320,13 +385,14 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
                 val m = module()
                 downTag = PartyLayout.hitTag(m, e.x, e.y)
                 downCell = if (downTag) -1 else PartyLayout.hit(m, e.x, e.y)
-                if (!downTag && downCell < 0) return false                 // the rest of the box: the page under it
+                downBuff = if (downTag || downCell >= 0) null else buffAt(m, e.x, e.y)
+                if (!downTag && downCell < 0 && downBuff == null) return false     // the rest of the box: the page under it
                 downX = e.x; downY = e.y; longFired = false
                 if (downCell >= 0) { postDelayed(longPress, LONG_MS); pressStart(downCell) }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (abs(e.x - downX) > SLOP || abs(e.y - downY) > SLOP) { removeCallbacks(longPress); downCell = -1; downTag = false; pressEnd() }
+                if (abs(e.x - downX) > SLOP || abs(e.y - downY) > SLOP) { removeCallbacks(longPress); downCell = -1; downTag = false; downBuff = null; pressEnd() }
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
@@ -335,11 +401,25 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
                 // only suspended by a prompt out of combat, a harmless `on`), drawn on = `off`; in a fight onLive is `on` alone (m132)
                 if (downTag && PartyLayout.hitTag(m, e.x, e.y)) onTag?.invoke(PartyModel.tabWants(live.party))
                 else if (downCell >= 0 && !longFired && PartyLayout.hit(m, e.x, e.y) == downCell) unitOf(downCell)?.let { onCellTap?.invoke(it) }
-                downCell = -1; downTag = false; pressEnd()
+                else downBuff?.let { k -> if (buffAt(m, e.x, e.y) != null) onBuffTap?.invoke(k.first, k.second) }
+                downCell = -1; downTag = false; downBuff = null; pressEnd()
             }
-            MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); downCell = -1; downTag = false; pressEnd() }
+            MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); downCell = -1; downTag = false; downBuff = null; pressEnd() }
         }
         return true
+    }
+
+    /** HOLD TO EDIT HOME: a finger held at ([x], [y]) in this view's px is the list's own - a member plate whose hold opens its wheel
+     *  (the plate fills; the user: "a hold on a member that already does something keeps doing it"). Anywhere else on the list (the tab,
+     *  a plate whose hold does nothing, the buff line, the rest of the box) the hold is Home's: Edit Home with the list lifted */
+    fun holdIsOwn(x: Float, y: Float): Boolean {
+        val p = live.party ?: return false
+        val m = module()
+        if (PartyLayout.hitTag(m, x, y)) return false
+        val k = PartyLayout.hit(m, x, y)
+        if (k < 0) return false
+        val mem = p.view.getOrNull(k)
+        return PartyLayout.holdOpens(mem?.i, mem?.dead == true, live.cfg?.pad?.pmenu != null)
     }
 
     /** the tab is under ([x], [y]) in this view's px (Home keeps its bars' touch off it) */

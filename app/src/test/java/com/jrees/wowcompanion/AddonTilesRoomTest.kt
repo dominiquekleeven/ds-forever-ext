@@ -24,8 +24,8 @@ import java.io.File
 /**
  * SETTINGS > ADD-ONS AS PICTURE CARDS, off-device (the beautify pass, 2026-11-17; the user: "I REALLY REALLY love what you did with the
  * top screen settings menu with the pictures and want to do something similar to the other menus"): the room built as the host builds
- * it, the Add-ons tab's Import button over ONE row of standard tiles (Polestar, Questie, TomTom, Spoken, Manners; QuestTrail only while
- * a copy is there),
+ * it, the Add-ons tab's Import button over the standard tiles (Polestar, Questie, TomTom, Spoken, Manners, Loot Sparkles, Forever Smart
+ * Graphics, LevelSmith; QuestTrail only while a copy is there),
  * the Top screen's geometry, Top's badges, the band under the row with the ONE action first, Uninstall twice, lines that cannot act not
  * drawn, the controller's walk (A opens, the cursor stays on the card, Down into the band, B back on the card, then the tab row).
  *
@@ -200,17 +200,22 @@ class AddonTilesRoomTest {
         assertTrue("Questie remains selected", ThirdPartyAddons.coreWanted(ThirdPartyAddons.QUESTIE))
     }
 
-    /** Import first, then ONE headless row of standard cards (232 x 184, the Top screen's numbers), no heading over them */
+    /** Import first, then the headless cards in rows of GameUiTiles.columns(W) (232 x 184, the Top screen's numbers), no heading over them */
     @Test fun addOnsAreOneRowOfStandardCards() {
         val r = room()
         val gb = r.groupBoxes.first { it.group == SettingsTabs.Group.CARDS }
         assertEquals(View.VISIBLE, gb.box.visibility)
         assertEquals("no heading", View.GONE, gb.heading.visibility)
         assertTrue(SettingsTabs.Group.CARDS in r.open)
-        assertEquals(listOf("polestar", "questie", "tomtom", "spoken", "manners"), cards(r).cardIds())
+        // the cards' order (SettingsTabs.Block.values): Polestar, Questie, TomTom, Spoken, Manners, Loot Sparkles, then Forever Smart
+        // Graphics' card in every build (2026-12-03, release builds: "show the card"), then LevelSmith
+        assertEquals(listOf("polestar", "questie", "tomtom", "spoken", "manners", "foreverlootsparkles",
+            "foreversmartgraphics", "levelsmith"), cards(r).cardIds())
         val boxes = cardBoxes(r).values.toList()
         for (b in boxes) { assertEquals(GameUiTiles.TILE_W, b.width(), 0.5f); assertEquals(GameUiTiles.TILE_H, b.height(), 0.01f) }
-        assertEquals("one row", 1, boxes.map { it.top }.distinct().size)
+        // Ext shows eight cards: as many rows of GameUiTiles.columns(W) as they need (five a row at this width)
+        val cols = GameUiTiles.columns(W.toFloat())
+        assertEquals("rows of $cols", (boxes.size + cols - 1) / cols, boxes.map { it.top }.distinct().size)
         assertEquals(16f, boxes[0].left, 0.5f)
         // under the Import button
         val imp = r.groupBoxes.first { it.group == SettingsTabs.Group.IMPORT }.box
@@ -224,7 +229,7 @@ class AddonTilesRoomTest {
     @Test fun badgesAreTopsSet() {
         assertNull(AddonCards.badge(ThirdPartyAddons.SPOKEN))
         assertTrue(AddonCards.dimmed(ThirdPartyAddons.SPOKEN))
-        assertEquals("70 MB", AddonCards.value(ThirdPartyAddons.SPOKEN))
+        assertEquals("73 MB", AddonCards.value(ThirdPartyAddons.SPOKEN))
         installed("spoken"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true)
         assertEquals(GameUiTiles.Badge.ON, AddonCards.badge(ThirdPartyAddons.SPOKEN))
         assertFalse(AddonCards.dimmed(ThirdPartyAddons.SPOKEN))
@@ -267,15 +272,17 @@ class AddonTilesRoomTest {
         installed("spoken", "spoken/quests"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true)
         ThirdPartyAddons.setModule(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.SPOKEN.modules[0], true)
         ThirdPartyAddons.setModule(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.SPOKEN.modules[1], true)
-        live(ThirdPartyAddons.SPOKEN, "zones", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.DOWNLOADING, "Downloading", 37))
+        live(ThirdPartyAddons.SPOKEN, "places", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.DOWNLOADING, "Downloading", 37))
         val r = room()
         open(r, "spoken")
-        assertEquals(listOf("core", "m.quests", "m.zones", "m.books", "o.stopClose", "o.stopAccept"), cards(r).bandKeys())
+        // Spoken 3.6+ (2026-11-27, PR 628): Places (was Zones), Readables (was Books), Bosses
+        assertEquals(listOf("core", "m.quests", "m.places", "m.readables", "m.bosses", "o.stopClose", "o.stopAccept"), cards(r).bandKeys())
         // one short word per option, so every label can stay at Top's 25 px (it was "Stop on Accept", which shrank the band)
-        assertEquals(listOf("Version", "Quests", "Zones", "Books", "Stop on B", "On Accept"),
+        assertEquals(listOf("Version", "Quests", "Places", "Readables", "Bosses", "Stop on B", "On Accept"),
             AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).map { it.label })
-        val zones = AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first { it.key == "m.zones" }
-        assertEquals("37%", zones.value)
+        assertEquals("3.13.2", AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first().value)
+        val places = AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first { it.key == "m.places" }
+        assertEquals("37%", places.value)
         shot(r, "add_04_band_spoken_installed")
         shot(r, "add_04b_band_spoken_installed_foot", scrollTo = 400f)
         // Uninstall: the first tap arms it ("Tap again"), the second does it
@@ -297,7 +304,8 @@ class AddonTilesRoomTest {
         assertTrue("a Polestar card", cards(r).cardIds().contains("polestar"))
         assertTrue("Polestar in the registry", ThirdPartyAddons.ALL.any { it.id == "polestar" })
         assertTrue("a base add-on", ThirdPartyAddons.POLESTAR.base)
-        assertEquals(listOf("polestar", "questie", "tomtom", "spoken", "manners"), cards(r).cardIds())
+        assertEquals(listOf("polestar", "questie", "tomtom", "spoken", "manners", "foreverlootsparkles",
+            "foreversmartgraphics", "levelsmith"), cards(r).cardIds())
         val guide = Settings.polestarGuide
         ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTIE, true)
         assertTrue(ThirdPartyAddons.coreWanted(ThirdPartyAddons.QUESTIE))
@@ -308,7 +316,8 @@ class AddonTilesRoomTest {
     @Test fun questTrailCardOnlyWhileThere() {
         installed("questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
         val r = room()
-        assertEquals(listOf("polestar", "questie", "tomtom", "spoken", "manners", "questtrail"), cards(r).cardIds())
+        assertEquals(listOf("polestar", "questie", "tomtom", "spoken", "manners", "foreverlootsparkles",
+            "foreversmartgraphics", "levelsmith", "questtrail"), cards(r).cardIds())
         open(r, "questtrail")
         assertEquals(listOf("core"), cards(r).bandKeys())
         shot(r, "add_08_band_questtrail")
@@ -327,6 +336,43 @@ class AddonTilesRoomTest {
         assertTrue("the bar is not a stop", bandButtons(r).isEmpty())
         assertEquals("the % is the value word", "", AddonCards.status(ThirdPartyAddons.MANNERS, AddonCards.Env()))
         shot(r, "add_09_band_manners_downloading")
+    }
+
+    /** FOREVER LOOT SPARKLES (the user, 2026-11-30: "Add it, optional and off"): its card is there, off (no badge, dimmed, its size),
+     *  and its band says - before Install and after - what it does and the game setting it leaves on, in full, wrapped under the lines
+     *  (never cut with an ellipsis); es / fr have their own words, the console line itself untranslated */
+    @Test fun lootSparklesCardSaysTheSettingItLeaves() {
+        val a = ThirdPartyAddons.SPARKLES
+        val r = room()
+        assertTrue("its card", "foreverlootsparkles" in cards(r).cardIds())
+        assertNull("off: no badge", AddonCards.badge(a)); assertTrue(AddonCards.dimmed(a))
+        assertEquals("1 MB", AddonCards.value(a))
+        open(r, "foreverlootsparkles")
+        assertEquals(listOf("core"), cards(r).bandKeys())
+        assertEquals("Install", AddonCards.lines(a, AddonCards.Env()).single().words.single())
+        val en = cards(r).noteLines()
+        assertTrue("wrapped onto lines of its own: $en", en.size >= 2)
+        assertEquals("every word, none cut", a.note, en.joinToString(" "))
+        assertTrue(en.none { it.endsWith("…") })
+        assertTrue("under the band's lines", cards(r).noteBox()!!.top >= bandButtons(r).maxOf { it.bottom })
+        shot(r, "add_18_band_lootsparkles")
+        // installed, the same words with its Uninstall
+        installed("foreverlootsparkles"); ThirdPartyAddons.setCore(a, true); lay(r)
+        assertEquals("Uninstall", AddonCards.lines(a, AddonCards.Env()).first().words.single())
+        assertEquals(a.note, cards(r).noteLines().joinToString(" "))
+        // no other card carries a note
+        open(r, "manners"); assertTrue(cards(r).noteLines().isEmpty()); assertNull(cards(r).noteBox())
+        for (l in listOf("es", "fr")) {
+            lang(l)
+            val t = Tr.t(a.note!!)
+            assertTrue("$l: its own words", t != a.note)
+            assertTrue("$l: the console line as typed", t.contains("/console outlineModeShowLootEffectWhenDisabled 0"))
+            assertTrue("$l: what it does", Tr.t(a.what) != a.what)
+            val r2 = room(); open(r2, "foreverlootsparkles")
+            assertEquals(t, cards(r2).noteLines().joinToString(" "))
+            shot(r2, "add_18_band_lootsparkles_$l")
+        }
+        lang("en")
     }
 
     /** Manners installed with the game up: the design's "Settings" action has no page to open - the registry gives Manners (and every
@@ -382,7 +428,8 @@ class AddonTilesRoomTest {
         val boxes = cardBoxes(r)
         val ids = boxes.keys.toList()
         val spoken = boxes.getValue("spoken")
-        assertEquals("the middle card", boxes.getValue(ids[ids.size / 2]), r.pad.focusBox())
+        val firstRow = boxes.values.filter { it.top == boxes.values.minOf { box -> box.top } }
+        assertEquals("the middle card in the first row", firstRow[firstRow.size / 2], r.pad.focusBox())
         shot(r, "add_14_cursor_on_card")
         repeat(ids.size) { press(r, "PADDLEFT") }                       // to the row's start
         assertEquals(boxes.values.first(), r.pad.focusBox())
@@ -450,12 +497,17 @@ class AddonTilesRoomTest {
         val nk = room(kit = false); shot(nk, "add_12_nokit")
         open(nk, "spoken"); shot(nk, "add_13_nokit_band")
         // the sheet: each picture at the band's 438 x 220, kit (top row) and no kit (bottom row)
-        val sheet = Bitmap.createBitmap(4 * 458 + 20, 2 * 260 + 20, Bitmap.Config.ARGB_8888)
+        installed("polestar", "spoken", "manners", "foreverlootsparkles", "questtrail")
+        ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
+        val sheet = Bitmap.createBitmap(5 * 458 + 20, 2 * 260 + 20, Bitmap.Config.ARGB_8888)
         val c = Canvas(sheet); c.drawColor(Theme.ink)
         val p = Paint().apply { color = android.graphics.Color.WHITE; textSize = 18f }
         for ((row, kit) in listOf(true, false).withIndex()) {
             if (kit) art() else art(null)
-            val adds = listOf(ThirdPartyAddons.QUESTIE, ThirdPartyAddons.SPOKEN, ThirdPartyAddons.MANNERS, ThirdPartyAddons.QUESTTRAIL)
+            // the pictures Ext draws: Polestar, Spoken, Manners, Loot Sparkles, QuestTrail (Questie, TomTom, Smart Graphics and
+            // LevelSmith draw the plain glyph)
+            val adds = listOf(ThirdPartyAddons.POLESTAR, ThirdPartyAddons.SPOKEN, ThirdPartyAddons.MANNERS, ThirdPartyAddons.SPARKLES,
+                ThirdPartyAddons.QUESTTRAIL)
             repeat(2) {
                 for ((i, a) in adds.withIndex()) {
                     val r = RectF(20f + i * 458f, 30f + row * 260f, 20f + i * 458f + 438f, 30f + row * 260f + 220f)
@@ -467,5 +519,64 @@ class AddonTilesRoomTest {
         }
         d.mkdirs()
         File(d, "add_pictures_sheet.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /**
+     * NEWER VERSIONS ON THE CARD (the user, 2026-11-29: "new version notices that can be updated from the apps addons"): a newer GitHub
+     * release is a notice in the band's status line with its own line "Not tested / by DS Forever" and Update (its size); only the press
+     * takes it; then "Tested version" with Go back; an untested version in says so; Go back says when it happens. es / fr words.
+     */
+    @Test fun aNewerVersionIsANoticeWithUpdateThenGoBack() {
+        // int/1549: Spoken is HELD on 3.13.2 since fix/spoken-hold (no notice, no Update), so the notice / Update / Go back flow is
+        // shown on an unheld copy of it, put in the registry for this test only
+        val all = ThirdPartyAddons.ALL
+        val a = ThirdPartyAddons.SPOKEN.copy(held = null)
+        val reg = ThirdPartyAddons::class.java.getDeclaredField("ALL").apply { isAccessible = true }   // its setter is the module's own
+        reg.set(null, all.map { if (it.id == a.id) a else it })
+        try { newerVersionFlow(a) } finally { reg.set(null, all) }
+    }
+
+    private fun newerVersionFlow(a: ThirdPartyAddons.Addon) {
+        installed("spoken"); ThirdPartyAddons.setCore(a, true)
+        val st = stateF.get(ThirdPartyAddons) as JSONObject
+        st.put("spoken/core/latest", JSONObject().put("tag", "spoken/v3.14.0").put("asset", "Spoken-3.14.0.zip").put("bytes", 73_000_000L)
+            .put("sha256", "b".repeat(64)))
+        var ls = AddonCards.lines(a, AddonCards.Env())
+        assertEquals(listOf("core", "update"), ls.map { it.key }.take(2))
+        ls.first { it.key == "update" }.let { u ->
+            assertEquals("Not tested", u.label); assertEquals("by DS Forever", u.value); assertEquals(listOf("Update (73 MB)"), u.words); assertTrue(u.action)
+        }
+        assertEquals("3.13.2", ls.first().value)
+        assertEquals("A newer version is out: Spoken 3.14.0 (you have 3.13.2)", AddonCards.status(a, AddonCards.Env()))
+        assertEquals(GameUiTiles.Badge.ON, AddonCards.badge(a))
+        lang("es")
+        try {
+            assertEquals("Hay una versión nueva: Spoken 3.14.0 (tienes 3.13.2)", AddonCards.status(a, AddonCards.Env()) { Tr.t(it) })
+            assertEquals("Actualizar (73 MB)", Tr.t("Update (73 MB)"))
+            assertEquals("Sin probar", Tr.t("Not tested"))
+        } finally { lang("en") }
+        var r = room(); open(r, "spoken"); shot(r, "add_21_band_update_notice")
+        // the press (the band's Update): the way back offered, the notice gone, the version in still in use
+        assertTrue(ThirdPartyAddons.takeUpdate(a))
+        ls = AddonCards.lines(a, AddonCards.Env())
+        assertFalse("update" in ls.map { it.key })
+        ls.first { it.key == "goback" }.let { g -> assertEquals("Tested version", g.label); assertEquals("3.13.2", g.value); assertEquals(listOf("Go back"), g.words) }
+        assertEquals("Update to Spoken 3.14.0: not tested by DS Forever", AddonCards.status(a, AddonCards.Env()))
+        assertTrue(ThirdPartyAddons.coreInstalled(a))
+        // in (the start step moved it): untested, said so; the Version is the one in the game
+        st.put("spoken/core", JSONObject().put("in", "spoken/v3.14.0").put("taken", "spoken/v3.14.0")
+            .put("prev", JSONObject().put("tag", "spoken/v3.13.2").put("dirs", JSONObject().put("Spoken", "Spoken-3.13.2-20261129-120000"))))
+        assertEquals("Spoken 3.14.0 is not tested by DS Forever", AddonCards.status(a, AddonCards.Env()))
+        assertEquals("3.14.0", AddonCards.lines(a, AddonCards.Env()).first().value)
+        assertEquals(GameUiTiles.Badge.ON, AddonCards.badge(a))
+        lang("fr")
+        try { assertEquals("Spoken 3.14.0 n'est pas testé par DS Forever", AddonCards.status(a, AddonCards.Env()) { Tr.t(it) }) }
+        finally { lang("en") }
+        r = room(); open(r, "spoken"); shot(r, "add_22_band_untested_goback")
+        // Go back: it happens at the next start, the line goes
+        ThirdPartyAddons.goBack(a)
+        assertEquals("Going back to the tested version at the next start", AddonCards.status(a, AddonCards.Env()))
+        assertFalse("goback" in AddonCards.lines(a, AddonCards.Env()).map { it.key })
+        assertTrue("Restart offered while the game runs", AddonCards.waitsForStart(a))
     }
 }

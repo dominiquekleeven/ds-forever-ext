@@ -59,6 +59,9 @@ import org.json.JSONObject
  * Tap to cast = padtab 39 then 29, In combat > Tap to cast = 39 then 1); the Bind box has four tabs (Out of combat | In combat, then
  * Controller | Tap to cast: [BindTab], [stepBind]; 39 then 26 / 4), Macros and Bags too (D8). The bar Off no longer hides them: they
  * show dimmed with "Turn on" (D2: [turnOnSide]).
+ * cb20 + TO ADD, HOLD TO MOVE (the user, 2026-12-06: "The tap + add skill and hold to move a skill"; Book b100): Home's bar edits its
+ * own slots by touch - an empty slot's + opens the Controller room's chooser on that slot, a slot held 0.5 s lifts and swaps where it
+ * is dropped or comes off the bar off it; out of combat only. The rules: [CastBarArrange].
  * The logic, without the look (unit-tested in dsforever: CastStripModelTest).
  */
 object CastStripModel {
@@ -92,11 +95,18 @@ object CastStripModel {
     data class Slot(val index: Int, val id: Int?, val icon: Int?, val cell: Int?, val queued: Boolean, val kind: Kind = Kind.SPELL,
                     val key: String? = null, val name: String? = null, val count: Int? = null, val consumable: Boolean = false,
                     /** cb13: a macro slot whose macro is gone (or has no text): no cell, drawn dimmed */
-                    val missing: Boolean = false) {
+                    val missing: Boolean = false,
+                    /** cb18: the spell a mount / macro slot casts (the add-on's `sid` / `ms`), for its state by spell id */
+                    val castId: Int? = null) {
         /** something is on the slot (any kind; cb13: a macro by its [name]) */
         val filled: Boolean get() = id != null || key != null || (kind == Kind.MACRO && name != null)
         /** the slot's spell id (a spell slot only) */
         val spellId: Int? get() = if (kind == Kind.SPELL) id else null
+        /** cb18: the spell whose state (usable / power / range: hudS.fs) this slot wears - a spell's own, a mount's / macro's cast;
+         *  q9 (ActionBar cb19): a spell radial's command's shown spell */
+        val stateId: Int? get() = when (kind) { Kind.SPELL -> id; Kind.MOUNT, Kind.MACRO, Kind.COMMAND -> castId; else -> null }
+        /** #471 / q9: the spell whose rank badge this slot wears - a spell's own, a spell radial's command's shown spell */
+        val rankId: Int? get() = if (kind == Kind.COMMAND) castId else spellId
         /** cb9: the count drawn on the tile: a consumable's, or any item's past 1 (none for a single non-consumable: a Hearthstone) */
         val countShown: Int? get() = count?.takeIf { kind == Kind.ITEM && (consumable || it != 1) }
     }
@@ -175,7 +185,7 @@ object CastStripModel {
                 bySlot[s - 1] = Slot(s - 1, id, o.optInt("i", 0).takeIf { it > 0 }, cell.takeIf { filled }, o.optInt("q", 0) == 1,
                     if (filled) kind else Kind.SPELL, key, o.optString("n", "").takeIf { filled && it.isNotEmpty() },
                     if (kind == Kind.ITEM && o.has("ct")) o.optInt("ct", 0).coerceAtLeast(0) else null, kind == Kind.ITEM && o.optInt("cons", 0) == 1,
-                    missing)
+                    missing, when (kind) { Kind.MOUNT -> o.optInt("sid", 0); Kind.MACRO, Kind.COMMAND -> o.optInt("ms", 0); else -> 0 }.takeIf { it > 0 })   // cb19: a radial's pick
             }
         }
         return (0 until SLOTS).map { bySlot[it] ?: Slot(it, null, null, null, false) }
@@ -220,6 +230,20 @@ object CastStripModel {
         if (fight && b.show && b.fslots.getOrNull(i)?.filled == true) return "f"
         return null
     }
+    /** fix/attack-start-set (ActionBar cb23; the user on 1.0.49: "When I start my attack but don't actually enter combat yet my tap
+     *  to cast bar shows in combat which is good but casts the out of combat stuff which is bad"): the WC log's word for the set slot
+     *  [i] shows, and so casts - the add-on casts a fight cell's own fight thing whether the game's lockdown holds yet or not */
+    fun layerWord(layer: String?): String = when (layer) { "p" -> "Party mode set"; "f" -> "In-combat set"; else -> "own set" }
+    /** the WC log line when the bar's shown set switches ([fight] = it shows the In-combat set now; [why] = Home's reason): the cells
+     *  tapped from now on. cb23 (b) THE BAR DECIDES: a slot's own cell casts its own thing, a fight cell its fight thing, always */
+    fun swapLine(fight: Boolean, why: String? = null): String =
+        (if (fight) "cast bar: shows the In-combat set (a set fight slot taps its fight cell)"
+        else "cast bar: shows the out-of-combat set (the slots' own cells)") + (why?.let { " - $it" } ?: "")
+    /** Home's reason for its fight now: the game's fight word (hudS c / quests cb: PLAYER_REGEN_DISABLED reached the app), else the
+     *  takeover alone (an attack / auto-repeat armed, the router's switch) */
+    fun fightWhy(fightWord: Boolean, takeover: Boolean): String =
+        if (fightWord) "the fight word (combat)" else if (takeover) "an attack armed, no combat yet" else "no fight"
+
     /** cb15: the bar in a fight is hidden by [castBarCombat] HIDE unless Party mode is on with Bar in Party mode on (heals reachable) */
     fun hiddenIn(mode: Combat, fighting: Boolean, partyOn: Boolean, partyShow: Boolean): Boolean =
         hiddenIn(mode, fighting) && !(partyOn && partyShow)
@@ -264,8 +288,9 @@ object CastStripModel {
         var hidden = false
             private set
         var sliding = false
-        fun note(mode: Combat, fighting: Boolean): Boolean {
-            val h = hiddenIn(mode, fighting)
+        fun note(mode: Combat, fighting: Boolean): Boolean = noteHidden(hiddenIn(mode, fighting))
+        /** edit tabs: hidden as Home lays it ([h]: the tab's bar Off); true = it changed */
+        fun noteHidden(h: Boolean): Boolean {
             if (h == hidden) return false
             hidden = h
             return true
@@ -345,8 +370,11 @@ object CastStripModel {
     /** the right column (the minimap, its auras, the quest card over it) ends above the bar */
     fun cutsRight(side: Side): Boolean = side == Side.RIGHT || side == Side.BOTH
 
-    /** the slot side inside a bar [bw] x [bh] */
-    private fun sideIn(side: Side, bw: Float, bh: Float): Float = minOf(slotSide(side, bw), bh - 2 * PAD).coerceAtLeast(MIN_SIDE)
+    /** the slot side inside a bar [bw] x [bh]: as big as the bar's height lets it (Home lays the bar exactly as tall as its slots - Same
+     *  size's [MAX_SIDE], or a fight tab's Grow up to [GROW_MAX], edit tabs 2026-11-24 - so a glide between the two scales the slots with
+     *  the bar), never wider than the width allows */
+    private fun sideIn(side: Side, bw: Float, bh: Float): Float =
+        minOf(slotSide(maxOf(1, visible(side)), bw, GROW_MAX), bh - 2 * PAD).coerceAtLeast(MIN_SIDE)
 
     /** cb5: one slot's share across a bar [bw] wide: the slot and an even gap (the slots in view spread evenly, the same room at each
      *  end as half the room between two: BOTH's look, LEFT / RIGHT alike with 4 in view). cb8: BOTH's 8 across the one bar */
@@ -371,6 +399,32 @@ object CastStripModel {
         val x = PAD + (p - s) / 2f + i * p - clampScroll(side, bw, scroll)
         return Box(x, y0, x + s, y0 + s)
     }
+
+    // ---------------------------------------------------------------- the vision's corner clusters (SingleVision, proposed: mockups only)
+
+    /** THE 2 x 2 CLUSTER (single screen mode, the user's pick 2026-12-01: "two 2x2 tap to cast cluster grids that is just the tap to cast
+     *  bar but instead its 2x2 buttons in the corners"): a split half's four slots ([half] 1 = slots 1-4, 2 = slots 5-8, Movable Home
+     *  P2's halves) in reading order - the half's first two on top, its last two under them. The slots' index in the bar ([SLOTS]) */
+    fun gridSlots(half: Int): List<Int> = if (half == 2) (VISIBLE until SLOTS).toList() else (0 until VISIBLE).toList()
+
+    /** slot [i]'s box (0..7, one of [half]'s) inside a cluster [bw] x [bh]: the 2 x 2 grid, [PAD] in from the edge and [GAP] apart, the
+     *  slots square and as big as the cluster lets them */
+    fun gridBox(half: Int, i: Int, bw: Float, bh: Float): Box {
+        val j = gridSlots(half).indexOf(i).coerceAtLeast(0)
+        val s = minOf(bw - 2 * GRID_PAD - GAP, bh - 2 * GRID_PAD - GAP) / 2f
+        val x0 = (bw - (2 * s + GAP)) / 2f; val y0 = (bh - (2 * s + GAP)) / 2f
+        val x = x0 + (j % 2) * (s + GAP); val y = y0 + (j / 2) * (s + GAP)
+        return Box(x, y, x + s, y + s)
+    }
+
+    /** the slot under a finger at [x], [y] in a [half]'s cluster (the slot's square and half a [GAP] round it); -1 = none */
+    fun gridAt(half: Int, x: Float, y: Float, bw: Float, bh: Float): Int {
+        val m = GAP / 2f
+        return gridSlots(half).firstOrNull { val b = gridBox(half, it, bw, bh); x >= b.l - m && x <= b.r + m && y >= b.t - m && y <= b.b + m } ?: -1
+    }
+
+    /** the cluster's inside edge (the plate's ink edge and a breath) */
+    const val GRID_PAD = 8f
 
     /** cb5: the strip's window across (the slots are clipped to it): the well inside its ring edge */
     fun window(bw: Float): Pair<Float, Float> = PAD / 2f to bw - PAD / 2f
@@ -539,6 +593,23 @@ object CastStripModel {
         val i = list.indexOf(from).let { if (it < 0) 0 else it }
         return list[(i + dir).coerceIn(0, list.size - 1)]
     }
+    /** fix/hold-tweaks (the user on test 1533, 2026-11-26: "The L and R in the bind menu is really confusing when it cycles to the tap
+     *  to cast bar. Instead I want select to cycle to the tap to cast and l and r to keep swapping tabs"): LB ([dir] -1) / RB (+1) step
+     *  the SITUATIONS only, keeping the device [from] is on (its bar when that situation has one now, else its controller); no wrap */
+    fun stepSituation(from: BindTab, dir: Int, tap: Boolean, fightTap: Boolean = tap, party: Boolean = false, partyTap: Boolean = false): BindTab {
+        val sits = if (party) 3 else 2
+        val to = (from.situation + dir).coerceIn(0, sits - 1)
+        if (to == from.situation) return from
+        val hasBar = tap && when (to) { 1 -> fightTap; 2 -> partyTap; else -> true }
+        return BindTab(fight = to == 1, tap = from.tap && hasBar, party = to == 2)
+    }
+    /** fix/hold-tweaks: Select (the add-on's counted `bsel`, Book b89) - the situation's controller <-> its tap-to-cast bar; a situation
+     *  with no bar now stays on its controller */
+    fun toggleDevice(from: BindTab, tap: Boolean, fightTap: Boolean = tap, partyTap: Boolean = false): BindTab {
+        if (from.tap) return from.copy(tap = false)
+        val hasBar = tap && when (from.situation) { 1 -> fightTap; 2 -> partyTap; else -> true }
+        return if (hasBar) from.copy(tap = true) else from
+    }
     /** the taps that put the box on [t]: Out of combat / In combat + Controller = the spells row's bf-off / bf-on ([cols]: on, off);
      *  Tap to cast = padtab 39 then 26 / 4; cb15: Party mode = padtab 39, 38 then 4 (its controller) / 5 (its bar) */
     fun bindTabCells(t: BindTab, cols: Pair<Int, Int>?): List<Pair<String, Int>>? = when {
@@ -568,6 +639,9 @@ object CastStripModel {
     const val VISIBLE = 4
     /** every mode's slot side (cb4: LEFT / RIGHT the same as BOTH's; cb3's LEFT / RIGHT were 84 at most, 78 on the Thor) */
     const val MAX_SIDE = 112f
+    /** EDIT TABS' "Slots: Grow" (the user's pick 2026-11-24, "8 slots, fill the width"): a fight tab's grown bar's largest slot - its side
+     *  (bar width - 2 PAD - GAP x (slots in view - 1)) / slots in view, at most this ([slotSide]; HomeLayoutSolver.castBoxes) */
+    const val GROW_MAX = 144f
     const val MIN_SIDE = 8f
     const val GAP = 8f
     const val PAD = 10f
@@ -600,7 +674,7 @@ object CastStripModel {
         @Volatile var bar: Bar? = null
             private set
         private val listeners = ArrayList<() -> Unit>()
-        fun onChange(l: () -> Unit) { synchronized(listeners) { listeners.add(l) } }
+        fun onChange(l: () -> Unit): () -> Unit { synchronized(listeners) { listeners.add(l) }; return { synchronized(listeners) { listeners.remove(l) } } }   // its removal: HostEnds
         fun set(b: Bar) {
             if (b == bar) return
             bar = b
@@ -608,4 +682,130 @@ object CastStripModel {
             for (l in ls) l()
         }
     }
+
+    // ------------------------------------------------------------------ cb18 THE CAST FEEDBACK
+    // (the 1545 hunter: "After using rapid fire from my in combat tap to cast it did not show the cooldown, and it was not even obvious
+    // that the spell had been cast. For others there's no like low mana indicator or casting indicator")
+
+    /** cb18: one spell's state from the add-on's hudS.fs (u usable, m not enough power, r in range: 1 / 0 / -1 unknown) */
+    data class State(val u: Int, val m: Int, val r: Int)
+
+    /** cb18: the states by spell id (CastView feeds every hudS's `fs`: the add-on puts the bar's spells in it, WC.castBarStateSpells);
+     *  listeners hear each change. Main thread. */
+    object States {
+        @Volatile var by: Map<Int, State> = emptyMap()
+            private set
+        private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+        fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
+        fun of(id: Int?): State? = id?.let { by[it] }
+        fun put(m: Map<Int, State>) {
+            if (m == by) return
+            by = HashMap(m)
+            for (l in listeners) l()
+        }
+    }
+
+    /**
+     * q9 THE PICKED SPELL (the user: "My spell radials show books instead of the picked spell icon on the action bars and tap to cast"):
+     * a slot holding a spell radial's command wears the spell that radial shows now ([RadialMeta.face]: the app's own wheel says a
+     * pick at once, the add-on's list confirms it) - its icon, its state ([Slot.stateId]) and rank badge ([Slot.rankId]); [face] is
+     * injectable for the tests. Any other slot, or a radial with no spell, is [s] as it came.
+     */
+    fun radialFaced(s: Slot?, face: (String?) -> RadialMeta.Pick? = RadialMeta::face): Slot? {
+        if (s == null || s.kind != Kind.COMMAND) return s
+        val f = face(s.key) ?: return s
+        return s.copy(icon = f.icon.takeIf { it > 0 } ?: s.icon, castId = f.id.takeIf { it > 0 })    // q10: an icon alone: no state
+    }
+
+    /** cb18: the shade a slot's icon wears: the Home hold badge's ([HoldCast.badgeShade]: grey not usable, red out of range, blue not
+     *  enough power; NoMana's set counts as not enough power too) */
+    fun shadeOf(s: Slot?, nomana: Boolean = false): HoldCast.Shade {
+        if (s?.filled != true || s.kind == Kind.ITEM || (s.kind == Kind.COMMAND && s.castId == null)) return HoldCast.Shade.NONE
+        val st = States.of(s.stateId)
+        return HoldCast.badgeShade(st?.u ?: 1, if (nomana) 1 else (st?.m ?: 0), st?.r ?: -1)
+    }
+
+    /** cb18: the add-on's `castev`: [e] start / ok / fail / cut / stop, [slots] its slots (0-based), [casting] the slots being cast now
+     *  (0-based; empty = none), [durS] / [leftS] the cast's length and what is left (NaN = unknown), [channel] */
+    data class CastEv(val e: String, val slots: List<Int>, val casting: List<Int>, val durS: Double, val leftS: Double, val channel: Boolean)
+
+    fun parseCastEv(msg: JSONObject): CastEv? {
+        if (msg.optString("type") != "castev") return null
+        fun list(k: String) = msg.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optInt(it, 0) - 1 }.filter { it in 0 until SLOTS } }
+            ?: emptyList()
+        return CastEv(msg.optString("e", ""), list("s"), list("c"), msg.optDouble("d", Double.NaN), msg.optDouble("l", Double.NaN),
+            msg.optInt("h", 0) == 1)
+    }
+
+    /** cb18: a slot's look now: [blink] an instant's brief outline (fix/cast-glow: [INSTANT_MS]; was cb18's gold "it went off" burst),
+     *  [fail] the refused red flash (1 -> 0), [casting] being cast, [castFrac] how far (0..1; < 0 unknown) */
+    data class Look(val blink: Boolean, val fail: Float, val casting: Boolean, val castFrac: Float) {
+        /** fix/cast-glow: the gold outline is on (being cast, or an instant's moment) */
+        val outlined: Boolean get() = casting || blink
+        val idle: Boolean get() = !blink && fail <= 0f && !casting
+    }
+
+    /**
+     * cb18: the cast feedback's clock per slot. A tap ([tapped]) opens the slot's window ([TAP_WINDOW_MS]): the game's word in it (or on
+     * a cast the tap started) shows - "fail" the red flash; fix/cast-glow (the user: "I didn't expect it to do a burst of gold when it
+     * casts i was more of expecting the golden outline until it was cast"): "ok" of an INSTANT (nothing of the slot was being cast) the
+     * outline for [INSTANT_MS], "ok" ending a cast nothing - the outline simply goes with the cast. Being cast (the add-on's `c`) outlines
+     * the slot whoever started it, until the next word says otherwise or its time is up. App clock (elapsedRealtime) ms.
+     */
+    class Feedback {
+        private val never = Long.MIN_VALUE / 2
+        private val tapAt = LongArray(SLOTS) { never }
+        private val okAt = LongArray(SLOTS) { never }
+        private val failAt = LongArray(SLOTS) { never }
+        /** the slot's cast now was started by its tap (its "ok" pulses however late it lands) */
+        private val byTap = BooleanArray(SLOTS)
+        private var casting: Set<Int> = emptySet()
+        private var castFrom = 0L
+        private var castTo = 0L
+        private var castKnown = false
+
+        fun tapped(i: Int, now: Long) { if (i in 0 until SLOTS) tapAt[i] = now }
+
+        private fun inWindow(i: Int, now: Long) = now - tapAt[i] in 0..TAP_WINDOW_MS
+
+        fun note(ev: CastEv, now: Long) {
+            for (i in ev.slots) {
+                when (ev.e) {
+                    "ok" -> if (inWindow(i, now) || byTap[i]) {
+                        failAt[i] = never
+                        // an instant: its moment's outline; the end of a cast (or a channel going on): none of its own
+                        okAt[i] = if (i !in casting && i !in ev.casting) now else never
+                    }
+                    "fail" -> if (inWindow(i, now) && i !in ev.casting) failAt[i] = now
+                    "start" -> if (inWindow(i, now)) byTap[i] = true
+                }
+            }
+            casting = ev.casting.toSet()
+            if (casting.isNotEmpty()) {
+                castKnown = !ev.durS.isNaN() && !ev.leftS.isNaN() && ev.durS > 0
+                if (castKnown) { castTo = now + (ev.leftS * 1000).toLong(); castFrom = castTo - (ev.durS * 1000).toLong() }
+                else { castFrom = now; castTo = now + CAST_GUESS_MS }
+            }
+            for (i in 0 until SLOTS) if (i !in casting && ev.e != "start") byTap[i] = false
+        }
+
+        fun look(i: Int, now: Long): Look {
+            if (i !in 0 until SLOTS) return Look(false, 0f, false, -1f)
+            val p = now - okAt[i] in 0 until INSTANT_MS
+            val f = if (now >= failAt[i]) (1f - (now - failAt[i]).toFloat() / FAIL_MS).coerceIn(0f, 1f) else 0f
+            val c = i in casting && now < castTo + CAST_GRACE_MS
+            val frac = if (c && castKnown && castTo > castFrom) ((now - castFrom).toFloat() / (castTo - castFrom)).coerceIn(0f, 1f) else -1f
+            return Look(p, f, c, frac)
+        }
+    }
+
+    /** cb18: a tap's window for the game's word on it; the flashes' lengths; a cast with no time known rings at most this long */
+    const val TAP_WINDOW_MS = 1500L
+    /** fix/cast-glow: an instant's outline (no cast to outline: a moment's confirmation) */
+    const val INSTANT_MS = 180L
+    const val FAIL_MS = 550L
+    const val CAST_GUESS_MS = 10_000L
+    const val CAST_GRACE_MS = 250L
+    /** cb18: a cooldown this long or more (not the GCD) shows its seconds */
+    const val CD_SECONDS_MIN = 2.0
 }

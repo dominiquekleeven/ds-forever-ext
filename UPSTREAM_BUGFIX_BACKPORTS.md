@@ -1,5 +1,9 @@
 # Selected upstream bugfixes
 
+## Unreleased 1.0.53 integration
+
+The local tree includes a broad integration from upstream `v1.0.53` (`f4f7031aa`). Earlier feature exclusions are not a blanket limit for this task. Authentication stays unchanged on user request. Ext defaults and safeguards remain required. See [the integration record](UPSTREAM_1_0_53_EXT.md) for scope, checks, and release limits.
+
 ## Ext.18 selection
 
 Upstream was checked again on 6 December 2026. Its latest release is `v1.0.46`, published on 3 December. Its `main` branch has no newer commits. This is a selected backport, not a full merge.

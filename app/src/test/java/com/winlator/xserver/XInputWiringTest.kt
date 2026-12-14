@@ -112,11 +112,16 @@ class XInputWiringTest {
 
     @Test fun selectedDriverAndUpstreamMemoryOptionsReachTheSameContainer() {
         val screen = text("app/gamenative/ui/screen/wow/WoWForeverScreen.kt")
-        assertTrue(screen.contains("WowGpuDrivers.resolve(context, gpu.driver)"))
-        assertTrue(screen.contains("containerConfig(wineRoot, gpu.copy(driver = driver),"))
+        assertTrue(screen.contains("if (WowGpuDrivers.selected(context) != null)"))
+        assertTrue(screen.contains("WowGpuDrivers.resolve(context, profile.driver)"))
+        assertTrue(screen.contains("return profile.copy(driver = driver) to launch"))
+        assertTrue(screen.contains("val (gpu, driverLaunch) = withDriverChoice(context, profile, onStatus)"))
+        assertTrue(screen.contains("videoMemoryChoice(context, gpu)"))
+        assertTrue(screen.contains("containerConfig(wineRoot, gpu,"))
         assertTrue(screen.contains("arm64Exe.name}\", gfx)"))
         assertTrue(screen.contains("GameVideoMemory"))
-        assertTrue(screen.contains("G.bcnEmulation(runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false))"))
+        assertTrue(screen.contains("val system = gpu.driver == SYSTEM_DRIVER"))
+        assertTrue(screen.contains("G.bcnEmulation(!system && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false), system, vk)"))
         assertTrue(screen.contains("bcnEmulation=${'$'}{gfx.bcn}"))
     }
 }

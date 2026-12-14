@@ -32,7 +32,9 @@ object PadMapModel {
      *  it"): a MACRO's what-it-casts-now - the spell's id (its state and cast time by id, as a fight spell's) / the item's id (its
      *  cooldown from the `itemcd` document); never [id], so nothing takes a macro for a spell. [icon] is then the macro's live picture */
     data class Ref(val id: Int?, val name: String, val icon: Int, val item: Boolean = false, val kind: String? = null,
-                   val layer: String? = null, val key: String? = null, val ms: Int? = null, val mt: Int? = null) {
+                   val layer: String? = null, val key: String? = null, val ms: Int? = null, val mt: Int? = null,
+                   /** feat/button-modes (PadMap m226): a hold entry's own settings (fm / dt / hn / dw), null = none (as before) */
+                   val mode: ButtonModes.Mode? = null) {
         val manners: Boolean get() = kind == "manners"
         /** the spell id the button's state goes by: the spell's own, else a macro's spell now (m165) */
         val stateId: Int? get() = id ?: ms
@@ -56,7 +58,24 @@ object PadMapModel {
                     val taken: Boolean = false,
                     /** m155 (the user, 2026-11-13: "L3 and R3 should show the wow default options on them by default"): an empty stick's
                      *  GAME binding (the doc's gd / gn / gi: the action, its name, an icon fileID or 0), shown until one of ours is put */
-                    val game: Bind? = null)
+                    val game: Bind? = null,
+                    /** m188 SHOW WHAT'S ON TOP (the user's pick 2026-11-23): the game's slot holds the player's OWN macro under our overlay
+                     *  (an In combat entry, [Kind.COMBAT] with [ov], or a command, [Kind.COMMAND]); the padmap's `um` */
+                    val overMacro: Boolean = false,
+                    /** m190 HOLD TO CAST (the user, 2026-11-24: "hold to cast on a button so that we can have 2 spells per button"): the
+                     *  place's HOLD spell (the padmap's `h`: a spell by its id, or a whole-button thing by `t` / `key`); null = none */
+                    val hold: Ref? = null,
+                    /** m190 PER TAB (the user on test 1528: "It should be seperate"): In combat's hold spell (the padmap's `hc`); [hold] is
+                     *  Out of combat's */
+                    val holdCombat: Ref? = null,
+                    /** m230 THE SKILL ALERT (the padmap's `al`): In combat's alert on the press ([alertMain]) and on the hold / double
+                     *  tap ([alertAlt]); null = none */
+                    val alertMain: SkillAlert.Look? = null, val alertAlt: SkillAlert.Look? = null) {
+        /** the alert of side [alt] (the Hold row's) */
+        fun alertOf(alt: Boolean): SkillAlert.Look? = if (alt) alertAlt else alertMain
+        /** the hold spell of tab [combat] (In combat / Out of combat) */
+        fun holdOf(combat: Boolean): Ref? = if (combat) holdCombat else hold
+    }
     /** m13 START ATTACK ON CAST (the user 2026-10-01): [on]; [n] buttons converted; [full] / [user] / [refused] buttons left plain (no
      *  Character Macro free / a macro of that name is the user's own / the game refused); [pending] waits for the fight to end; [colOn] /
      *  [colOff] the `spells` row's columns Home's Settings room taps (no-action notes, idempotent) */
@@ -85,7 +104,8 @@ object PadMapModel {
     data class Stance(val page: Int, val set: Int)
     /** m57: a learned form's own bar, out of combat: its place [pos] holds [icon] ([name]) */
     data class FormBar(val form: Int, val pos: Int, val icon: Int, val name: String?)
-    data class FormFight(val form: Int, val pos: Int, val ref: Ref)
+    /** m55: a form's own In-combat entry at [pos]; PadMap m204: on set [set] (1 the bare set, 2 LT, 3 RT, 4 LT + RT: the ff entry's `b`) */
+    data class FormFight(val form: Int, val pos: Int, val ref: Ref, val set: Int = 1)
 
     data class Map(
         val version: String,
@@ -159,6 +179,15 @@ object PadMapModel {
         /** m177 (PadTabCtl p58): the player's own saved macros (by name, the icon our buttons show), the chooser's Macros grid in the
          *  add-on's order (its touch page counts alike); empty = none or an add-on before m177 */
         val macs: List<Mac> = emptyList(),
+        /** m190 HOLD TO CAST: hold spells may be set (m194: always, no probe); null = an add-on before m190 */
+        val holdOn: Boolean? = null,
+        /** m194: the hold time the add-on's hold clock counts now (2 / 3 / 4 looks: the padmap's `hold.n`); null = an add-on before m194 */
+        val holdN: Int? = null,
+        /** m194: the looks the add-on's hold clock was given since its load (`hold.lk`; grows while presses are kept: the device check) */
+        val holdLooks: Int? = null,
+        /** m202: the app's session bump the add-on's fire point holds (`hold.hb`, 0-3 steps of HoldRelease.BUMP_STEP_MS: its ring fills
+         *  to the app's own fire point); null = an add-on before m202 (nothing sent) */
+        val holdHb: Int? = null,
     ) {
         /** m55: the form the character is in now (null: none / caster) */
         val activeForm: Form? get() = forms.firstOrNull { it.on }
@@ -204,7 +233,7 @@ object PadMapModel {
     private fun count(o: JSONObject?): MacroCount? = o?.let { MacroCount(it.optInt("n", 0), intOrNull(it, "max")) }
     private fun ref(o: JSONObject?): Ref? = o?.let { r ->
         textOrNull(r, "n")?.let { Ref(intOrNull(r, "id"), it, r.optInt("i", 0), r.optBoolean("item", false), layer = textOrNull(r, "t"), key = textOrNull(r, "key"),
-            ms = intOrNull(r, "ms")?.takeIf { v -> v > 0 }, mt = intOrNull(r, "mt")?.takeIf { v -> v > 0 }) }
+            ms = intOrNull(r, "ms")?.takeIf { v -> v > 0 }, mt = intOrNull(r, "mt")?.takeIf { v -> v > 0 }, mode = ButtonModes.parse(r)) }
     }
 
     /** The `padmap` message; null when it is not one. */
@@ -221,7 +250,9 @@ object PadMapModel {
                 PadSet(s.optInt("set", 0), objects(s.optJSONArray("slots")).map { o ->
                     Slot(o.optInt("pos", 0), intOrNull(o, "s"), kind(o.optString("kind", "")), intOrNull(o, "id"), textOrNull(o, "n"), o.optInt("i", 0),
                         ref(o.optJSONObject("c")), ref(o.optJSONObject("o")), ref(o.optJSONObject("cf")), o.optBoolean("sa", false), key = textOrNull(o, "key"),
-                        ov = o.optBoolean("ov", false))
+                        ov = o.optBoolean("ov", false), overMacro = o.optBoolean("um", false), hold = ref(o.optJSONObject("h")), holdCombat = ref(o.optJSONObject("hc")),
+                        alertMain = SkillAlert.parseLook(o.optJSONObject("al")?.optJSONObject("m")),
+                        alertAlt = SkillAlert.parseLook(o.optJSONObject("al")?.optJSONObject("a")))
                 })
             },
             general = count(macros?.optJSONObject("general")),
@@ -245,6 +276,10 @@ object PadMapModel {
             mounts = objects(m.optJSONArray("mounts")).mapNotNull { o -> extra(o) },
             items = objects(m.optJSONArray("items")).mapNotNull { o -> extra(o) },
             macs = objects(m.optJSONArray("macs")).mapNotNull { o -> textOrNull(o, "n")?.let { Mac(it, o.optInt("i", 0)) } },   // m177
+            holdOn = m.optJSONObject("hold")?.optBoolean("on", false),                                                          // m190
+            holdN = m.optJSONObject("hold")?.optInt("n", 0)?.takeIf { it in 2..4 },                                              // m194
+            holdLooks = m.optJSONObject("hold")?.takeIf { it.has("lk") }?.optInt("lk", 0),                                        // m194
+            holdHb = m.optJSONObject("hold")?.takeIf { it.has("hb") }?.optInt("hb", 0)?.coerceIn(0, 3),                           // m202
             forms = objects(m.optJSONArray("forms")).mapNotNull { o ->
                 val id = o.optInt("id", 0)
                 if (id <= 0) null else Form(o.optInt("x", 0), id, o.optString("n", ""), o.optInt("i", 0), o.optBoolean("on", false),
@@ -264,10 +299,11 @@ object PadMapModel {
             smartY = m.optJSONObject("smarty")?.let { o -> textOrNull(o, "n")?.let { Ref(intOrNull(o, "id"), it, o.optInt("i", 0), item = true, kind = textOrNull(o, "k")) } },
             fish = m.optJSONObject("fish")?.let { o -> textOrNull(o, "n")?.let { Ref(intOrNull(o, "id"), it, o.optInt("i", 0)) } },
             formFights = objects(m.optJSONArray("ff")).mapNotNull { o ->
-                val f = o.optInt("f", 0); val p = o.optInt("p", 0)
+                val f = o.optInt("f", 0); val p = o.optInt("p", 0); val b = o.optInt("b", 1)
                 // PadMap m141 (PadTabCtl p43): a form's fight-layer command / item / mount carries `t` / `key` (no id)
+                // PadMap m204: `b` = its set (none = the bare set); B is a place on a trigger set only
                 val r = ref(o)
-                if (f > 0 && p in 1..8 && r != null) FormFight(f, p, r) else null
+                if (f > 0 && p in 1..8 && b in 1..4 && (b != 1 || p != 7) && r != null) FormFight(f, p, r, b) else null
             },
             srGone = m.optJSONObject("srx")?.let { o ->                // m160: the Smart Range clean-up (counts only)
                 SrGone(o.optInt("m", 0).coerceAtLeast(0), o.optInt("b", 0).coerceAtLeast(0), o.optInt("k", 0).coerceAtLeast(0), o.optInt("p", 0) == 1,
@@ -312,6 +348,15 @@ object PadMapModel {
                     aside = textOrNull(d, "aside"),
                     undone = sides("undone"),
                     ct = if (d.has("ct")) d.optInt("ct", 0).coerceIn(0, 1) else null,
+                    cc = if (d.has("cc")) d.optInt("cc", 0).coerceIn(0, 1) else null,
+                    cs = if (d.has("cs")) d.optInt("cs", 1).coerceIn(0, 1) else null,
+                    pv = if (d.has("pv")) d.optInt("pv", 0).let { if (it in PadMapModel.P3_PV_OFF + 1..PadMapModel.P3_PV_LAST) it else 0 } else null,
+                    ss = if (d.has("ss")) d.optInt("ss", 0).coerceIn(0, 1) else null,
+                    wp = wingsPlace(d.optString("wp", "")),
+                    mu = if (d.has("mu")) d.optInt("mu", 0) == 1 else null,
+                    cn = if (d.has("cn")) d.optInt("cn", 0) == 1 else null,
+                    aw = if (d.has("aw")) d.optInt("aw", 0) == 1 else null,
+                    gs = if (d.has("gs")) d.optInt("gs", -1) else null,
                     realmSource = who?.let { textOrNull(it, "rs") },
                     realmHint = who?.let { textOrNull(it, "rh") },
                     cls = who?.let { textOrNull(it, "c") },
@@ -350,12 +395,30 @@ object PadMapModel {
      *  (the once-per-character prompt); [dirs] D-pad position -> what it does (1 "left", 3 "right"; a missing position = the game's own);
      *  [aside] "room" / a game window's name while the router steps aside; [undone] what the one-time ZL+ZR cleanup took on this character
      *  ("left" / "up" / "right": the old m24 DS Bar commands); [ct] m179: this character's top-screen combat bar flag (1 on, 0 off,
-     *  null = an older add-on without it).
+     *  null = an older add-on without it); [cc] m187: this character's "Cast bar in fights" (1 Top screen, 0 Bottom screen, null = an
+     *  older add-on without it); [cs] m190: this character's swing line with our top cast bar (1 on - the default -, 0 off, null = an
+     *  older add-on without it or no key; m188's `gsw`, the game's own swing timer, is gone with the 1523 rule on it).
      *  m24's slot fields ([placed] / [skipped] / [taken]) are empty from m25 on. */
     data class Dpad(val on: Boolean, val placed: kotlin.collections.Map<String, Boolean>, val skipped: List<String>, val taken: List<String>,
                     val want: Boolean?, val colOn: Int?, val colOff: Int?, val name: String?, val realm: String?,
                     val dirs: kotlin.collections.Map<Int, String> = emptyMap(), val aside: String? = null,
-                    val undone: List<String> = emptyList(), val ct: Int? = null,
+                    val undone: List<String> = emptyList(), val ct: Int? = null, val cc: Int? = null, val cs: Int? = null,
+                    /** PadMap m198: Edit Home's top-screen preview the add-on shows now (EditPreview's code, 0 = none); null = an older add-on */
+                    val pv: Int? = null,
+                    /** PadMap m199: single screen mode as the add-on has it now (1 on: the Wings and our top cast bar in fights, our top cast bar
+                     *  for every cast out of fights - SingleTop; 0 off); null = an older add-on without it */
+                    val ss: Int? = null,
+                    /** PadMap m210: the Wings' place for single screen mode the add-on holds now (six values 0-39, SingleLayout.wingsWire's
+                     *  order); null = an older add-on without it */
+                    val wp: List<Int>? = null,
+                    /** PadMap m215: the Wings faded out for a menu over the game (single screen mode, [P4_WINGS_FADE]); null = an older add-on */
+                    val mu: Boolean? = null,
+                    /** PadMap m221: the cooldown numbers as the add-on holds them now ([P4_CD_NUMBERS_ON]); null = an older add-on */
+                    val cn: Boolean? = null,
+                    /** PadMap m224: the app draws the top screen's Wings (the add-on's lease, [P4_APP_WINGS]); null = an older add-on */
+                    val aw: Boolean? = null,
+                    /** issue 699: the Button glyphs the add-on draws ([glyphCode]; -1 none sent yet); null = an older add-on */
+                    val gs: Int? = null,
                     /** PadMap m178: where the add-on's realm came from ("live" / "kept" / "none"; m180, Safety k10: "guid", "guid-id",
                      *  "sticky", "live", "hint", "picked", "new", "ask", "none"), null from an older add-on. [realm] is the STORED key's */
                     val realmSource: String? = null,
@@ -406,6 +469,55 @@ object PadMapModel {
             }
         }.toMap()
     }
+
+    /**
+     * m190 HOLD TO CAST: the `holdcd` message - each hold spell's running cooldown by its place ("<layer>:<pos>", layer bare / lt / rt /
+     * ltrt) -> the key layer * 8 + position - 1 (Home's band index); EMPTY = none runs. Null when it is not one. The whole state each time.
+     */
+    fun parseHoldCd(msg: JSONObject): kotlin.collections.Map<Int, FaceCd>? {
+        if (msg.optString("type") != "holdcd") return null
+        val k = msg.optJSONObject("k") ?: return emptyMap()
+        val out = HashMap<Int, FaceCd>()
+        for (place in k.keys()) {
+            val parts = place.split(':')
+            val key = parts.takeIf { it.size == 2 }?.let { HoldCast.keyOf(it[0], it[1].toIntOrNull() ?: 0) } ?: continue
+            val o = k.optJSONObject(place) ?: continue
+            val d = o.optDouble("d", 0.0); val l = o.optDouble("l", 0.0)
+            if (d > 0 && l > 0 && l <= d + 0.001) out[key] = FaceCd(d, l, false, o.optBoolean("e", false))
+        }
+        return out
+    }
+
+    /**
+     * ActionBar tcd1 (GitHub issues 602 / 630, "Please make the ZL/ZR actions show cooldowns"): the `trigcd` message - each TRIGGER
+     * layer place's running cooldown or GCD ("<layer><pos>", layer lt / rt / lr, position 1-8) -> the band's key layer * 8 + position - 1
+     * (lt = 1, rt = 2, lr = 3: [HomeFightFace.cmdKey]'s); EMPTY = none runs. Null when it is not one. The whole state each time.
+     */
+    fun parseTrigCd(msg: JSONObject): kotlin.collections.Map<Int, FaceCd>? {
+        if (msg.optString("type") != "trigcd") return null
+        val k = msg.optJSONObject("k") ?: return emptyMap()
+        val out = HashMap<Int, FaceCd>()
+        for (place in k.keys()) {
+            val li = TRIG_LAYERS.indexOf(place.dropLast(1)) + 1
+            val pos = place.takeLast(1).toIntOrNull() ?: 0
+            if (li !in 1..3 || pos !in 1..8) continue
+            val o = k.optJSONObject(place) ?: continue
+            val d = o.optDouble("d", 0.0); val l = o.optDouble("l", 0.0)
+            if (d > 0 && l > 0 && l <= d + 0.001) out[li * 8 + pos - 1] = FaceCd(d, l, o.optBoolean("g", false), o.optBoolean("e", false))
+        }
+        return out
+    }
+    private val TRIG_LAYERS = listOf("lt", "rt", "lr")
+
+    /** m190 (the user, 2026-11-24: "You should only be able to bind a hold on a button that has something already"): the button does
+     *  something - its own spell / item / macro / command, an In combat entry, or a base face's game action (PadMap holdOk). m194: never
+     *  a game binding there (Bind's "a binding on a button": its chord is the game's own command, the add-on's router never hears that
+     *  press, so a hold could never fire) and never B */
+    fun holdable(sl: Slot?): Boolean = sl != null && sl.pos != 7 && sl.kind != Kind.BIND &&
+        (sl.kind != Kind.NONE || sl.fight != null || sl.combat != null)
+
+    /** m190: the hold spell at set (1-4) / position (1-8) of [map] (its slot's `h`), or null */
+    fun holdAt(map: Map, set: Int, pos: Int): Ref? = slot(map, set, pos)?.hold
 
     /** Home's mapping onto the app's clock: the cooldown started (dur - left) before the message ARRIVED ([arrivalMs], elapsedRealtime) */
     fun cdStartMs(cd: FaceCd, arrivalMs: Long): Long = arrivalMs - Math.round((cd.dur - cd.left) * 1000.0)
@@ -462,13 +574,14 @@ object PadMapModel {
     fun combatable(slot: Slot?): Boolean = slot != null && (slot.kind == Kind.SPELL || slot.kind == Kind.NONE || slot.kind == Kind.COMBAT)
 
     /** A base X / Y / A (the game's Interact / Inspect / Jump): the combat view gives it a spell for fights. B (7) stays the game's Back. */
-    fun isFace(slot: Slot?): Boolean = slot != null && slot.kind == Kind.FIXED && slot.pos in FACES
+    /** m232: the bare B too - on the In combat tab it takes a binding as X / Y / A do (its hold is Back, locked) */
+    fun isFace(slot: Slot?): Boolean = slot != null && slot.kind == Kind.FIXED && (slot.pos in FACES || slot.pos == 7)
     val FACES = setOf(5, 6, 8)
     /** m75: every base position a fight spell is drawn on (the D-pad's In-combat spells and X / Y / A): their cooldowns come in `facecd` */
     val FIGHT_POS = setOf(1, 2, 3, 4, 5, 6, 8)
 
     /** A face button has a fight spell but the game had no key on it when the addon set it up: it will not cast (the room says so). */
-    fun faceUnbound(map: Map, slot: Slot?): Boolean = isFace(slot) && slot!!.fight != null && !map.facePending && map.faceKeys[slot.pos] == null
+    fun faceUnbound(map: Map, slot: Slot?): Boolean = isFace(slot) && slot!!.pos != 7 && slot.fight != null && !map.facePending && map.faceKeys[slot.pos] == null   // m232: B is the router's
 
     /** The spells already on a button, which the combat view leaves out of its list (as the addon's rows do). */
     fun onButton(slot: Slot?): Set<Int> = buildSet {
@@ -531,7 +644,9 @@ object PadMapModel {
     /** p11: [list] "spells" / "general" / "extra" (an older addon's "commands" is read as "extra"); [tabs] = the cursor on its tab row */
     data class Chooser(val list: String, val row: Int, val id: String?, val tabs: Boolean = false,
                        /** p26 (b-bind-combat-toggle): the chooser puts on the In combat layout (true) or the normal one; null = an older add-on */
-                       val fight: Boolean? = null)
+                       val fight: Boolean? = null,
+                       /** p59 HOLD TO CAST: the chooser puts the button's HOLD spell (Y on a button) */
+                       val hold: Boolean = false)
 
     /** A box the controller opened: [kind] "replace" / "make" / "clear" / "full"; [what] a spell id as text or a command key;
      *  [thing] "spell" / "command" / "clear". */
@@ -568,6 +683,15 @@ object PadMapModel {
         val rslots: List<Int> = emptyList(),
         val rplate: Int = 1,
         val rrow: Int = 1,
+        /** feat/button-modes (PadTabCtl p68) -> feat/ctl-skill-gear (p71): the gear under the controller's cursor while the focus is
+         *  "modes" (1 the Press row's, 2 the Hold row's), 0 none */
+        val mrow: Int = 0,
+        /** p74 THE SKILLS: the skill under the controller's cursor while the focus is "skills" (1 Press, 2 Hold), 0 none */
+        val krow: Int = 0,
+        /** p71 THE SKILL'S PAGE: open by the controller (focus "sheet"): 1 the Press skill's, 2 the Hold skill's (0 none), and its row
+         *  under the cursor (1-based, PadTabPage.sheetRows' order) */
+        val sheet: Int = 0,
+        val srow: Int = 0,
         val rbox: String? = null,
         val revn: Int = 0,
         val rev: String? = null,
@@ -599,7 +723,15 @@ object PadMapModel {
         val pbarSet: Int? = null,
         /** p58: Extra's open categories (the doc's `xo`, "cmd,ds"; CG.CATS keys); null = an add-on before p58 */
         val xo: Set<String>? = null,
+        /** the add-on's PadTabCtl version (the doc's `v`, "p67" -> 67); null = not said */
+        val cv: Int? = null,
+        /** p70: General's FOLDED sections (the doc's `gf`, "prof,mount"; ChooserTabs.GCATS keys); empty = all open */
+        val gf: Set<String> = emptySet(),
     ) {
+        /** PadTabCtl p67: the chooser has its own Mounts tab (ChooserTabs.mountsTab) */
+        val mountsTab: Boolean get() = ChooserTabs.mountsTab(cv)
+        /** PadTabCtl p70: General holds Professions and Mounts as folding sections (ChooserTabs.merged) */
+        val merged: Boolean get() = ChooserTabs.merged(cv)
         /** p55: the In combat > Tap to cast page (the bar's in-combat layer) */
         val cbFight: Boolean get() = view == "cbfight"
         /** p56: the cursor is on a situation's bar (Out of combat's, In combat's, Party mode's) */
@@ -622,7 +754,7 @@ object PadMapModel {
             page = c.optInt("page", 1).coerceIn(1, 3),
             chooser = ch?.let { Chooser(it.optString("list", "spells").let { l -> if (l == "commands" || l == "dstool") "extra" else l },   // p58: DS is Extra's
                 it.optInt("row", 1).coerceAtLeast(1), textOrNull(it, "id"), it.optBoolean("tabs", false),
-                if (it.has("fight")) it.optBoolean("fight", false) else null) },
+                if (it.has("fight")) it.optBoolean("fight", false) else null, hold = it.optBoolean("hold", false)) },   // p59
             box = bx?.let { b -> textOrNull(b, "kind")?.let { Box(it, textOrNull(b, "what"), textOrNull(b, "thing")) } },
             swap = c.optString("lay", "swap") != "plain",
             note = textOrNull(c, "note"),
@@ -645,6 +777,10 @@ object PadMapModel {
             rslots = c.optJSONArray("rslots")?.let { a -> List(a.length()) { i -> a.optInt(i, 0) }.filter { it in 1..6 } } ?: emptyList(),
             rplate = c.optInt("rplate", 1).coerceIn(1, 7),
             rrow = c.optInt("rrow", 1).coerceIn(1, 4),
+            mrow = c.optInt("mrow", 0).coerceIn(0, 3),
+            krow = c.optInt("krow", 0).coerceIn(0, 2),
+            sheet = c.optInt("sheet", 0).coerceIn(0, 2),
+            srow = c.optInt("srow", 0).coerceIn(0, 9),
             rbox = textOrNull(c, "rbox"),
             revn = c.optInt("revn", 0),
             rev = textOrNull(c, "rev"),
@@ -657,6 +793,8 @@ object PadMapModel {
             pbarSet = c.optJSONObject("pbar")?.optInt("pset", 1)?.coerceIn(1, 4),
             xo = if (c.has("xo")) c.optString("xo", "").split(",").filter { it.isNotEmpty() }.toSet()
                  else if ((msg.optString("v").removePrefix("p").takeWhile { it.isDigit() }.toIntOrNull() ?: 0) >= 57) emptySet() else null,
+            cv = msg.optString("v").removePrefix("p").takeWhile { it.isDigit() }.toIntOrNull(),
+            gf = c.optString("gf", "").split(",").filter { it.isNotEmpty() }.toSet(),
         )
     }
 
@@ -742,8 +880,43 @@ object PadMapModel {
         else -> null
     }
 
-    /** m55: form [form]'s own In-combat spell on bare-set position [pos], or null */
-    fun formFight(map: Map, form: Int, pos: Int): Ref? = map.formFights.firstOrNull { it.form == form && it.pos == pos }?.ref
+    /**
+     * m188 SHOW WHAT'S ON TOP (the tester, 2026-11-23: "couldn't use any macros on LT or RT with a face button"; the user's picks "Show
+     * what's on top" and "In combat wins" - the order is kept, only shown): one of our overlays sits over the player's own macro on
+     * [sl] - an In combat entry (it casts there in fights) or a command (it runs there, in and out of fights). Null = none (or an older
+     * add-on without `um`). The Controller room's line and the mark on Home's and the room's button.
+     */
+    fun overMacro(sl: Slot?): String? = when {
+        sl == null || !sl.overMacro -> null
+        sl.kind == Kind.COMBAT && sl.ov -> sl.combat?.name?.let { "In combat: $it casts here in fights, over your macro" }
+            ?: "In combat: a spell casts here in fights, over your macro"
+        sl.kind == Kind.COMMAND -> "DS Forever's ${sl.name ?: sl.key ?: "command"} runs here, over your macro"
+        else -> null
+    }
+    /** m188: every set's slot (sets 1-4, positions 1-8) with [overMacro], by HomeFightFace.cmdKey (Home's bars, Cast's cell index) */
+    fun overMacroKeys(map: Map): Set<Int> = map.sets.filter { it.set in 1..4 }.flatMap { st ->
+        st.slots.filter { it.pos in 1..8 && overMacro(it) != null }.map { (st.set - 1) * 8 + (it.pos - 1) }
+    }.toSet()
+
+    /** m190 HOLD TO CAST: every place's hold spell on the page shown, by Home's band key (layer * 8 + position - 1; layer 0 none, 1 LT,
+     *  2 RT, 3 LT + RT): the corner badge's picture */
+    fun holdRefs(map: Map, combat: Boolean = false): kotlin.collections.Map<Int, Ref> = map.sets.filter { it.set in 1..4 }.flatMap { st ->
+        // (never B, position 7: the 1532 audit - the add-on never exports one, and the drawing never shows one either)
+        st.slots.filter { it.pos in 1..8 && it.pos != 7 && it.holdOf(combat) != null }.map { (st.set - 1) * 8 + (it.pos - 1) to it.holdOf(combat)!! }
+    }.toMap()
+
+    /** m55: form [form]'s own In-combat spell on bare-set position [pos], or null; PadMap m204: on set [set] (every layer has its own) */
+    fun formFight(map: Map, form: Int, pos: Int, set: Int = 1): Ref? =
+        map.formFights.firstOrNull { it.form == form && it.pos == pos && it.set == set }?.ref
+
+    /** PadMap m204 / PadTabCtl p64: the Controller room's In combat button [p] of set [s] with form [form] chosen - that form's own entry
+     *  (empty = the caster's fights there); B on the bare set stays the game's Back (null: the bar's own slot) */
+    fun formSlot(map: Map, form: Int, s: Int, p: Int): Slot? {
+        if (s == 1 && p == 7) return null
+        val r = formFight(map, form, p, s)
+        return if (r != null) Slot(p, null, Kind.COMBAT, r.id, r.name, r.icon, combat = r, ov = true)
+               else Slot(p, null, Kind.NONE, null, null, 0)
+    }
 
     /** b27 / p13: LB, tapped by the app on the bumper's release (LB is the game's emulated Ctrl on this device: the capture never hears it) */
     const val COL_LB = 9
@@ -756,6 +929,15 @@ object PadMapModel {
     private fun page3(code: Int): List<Pair<String, Int>> = listOf(ROW_PADTAB to 39, ROW_PADTAB to 38, ROW_PADTAB to 37, ROW_PADTAB to code)
     /** p58: the player's macro [index] (0-based in [Map.macs]): its page pick (0-3 = from 0 / 40 / 80 / 120), then the "extra" row's column */
     fun macroCells(index: Int): List<Pair<String, Int>> = page3((index / 40).coerceIn(0, 3)) + (ROW_EXTRA to index % 40)
+    /** m190 (Book b79): the Controller room's Y Hold spell by touch - the add-on's hold chooser for the button the cursor is on
+     *  (PadTabCtl p60 holdOpen), page-3 code 28 (Book b80 on both the 1528b and 1529 merges: 26 on feat/hold-cast, but 26 / 27 are
+     *  feat/top-castbar's swing line off / on, P3_SWING_OFF / P3_SWING_ON) */
+    const val P3_HOLD = 28
+    fun holdCells(): List<Pair<String, Int>> = page3(P3_HOLD)
+    /** m194 (Book b82): the hold time, page-3 codes 29 / 30 / 31 = Short / Normal / Long (the add-on's hold clock: 2 / 3 / 4 looks) */
+    const val P3_HOLD_SHORT = 29
+    const val P3_HOLD_LONG = 31
+    fun holdTimeCells(ticks: Int): List<Pair<String, Int>> = page3(P3_HOLD_SHORT + (ticks.coerceIn(2, 4) - 2))
     /** p58: Extra's category [k] (1-based, ChooserTabs.CATS) folded / opened by touch (codes 4-8) */
     fun foldCells(k: Int): List<Pair<String, Int>> = page3(3 + k.coerceIn(1, 5))
     /** movable Home (Book b74; b76 the 1515 merge: off the sticky realm question's 9-19): the DS toolbar's mirror bit for this character,
@@ -766,6 +948,19 @@ object PadMapModel {
      *  22 (off) / 23 (on) */
     const val P3_TOP_OFF = 22
     const val P3_TOP_ON = 23
+    /** the user's ruling 2026-11-23 (Book b77, PadMap m187): "Cast bar in fights" for this character with In fights = Top screen, page-3
+     *  codes 24 (Bottom screen) / 25 (Top screen: the add-on's own cast bar above the HUD in the takeover, ActionBar nbar18) */
+    const val P3_CAST_OFF = 24
+    const val P3_CAST_ON = 25
+    /** feat/top-castbar (Book b78, PadMap m190): the swing line with our top cast bar for this character, page-3 codes 26 (off) / 27 (on)
+     *  - the app's Settings > Home "Swing timer" (TopCombatBar.swingWanted) */
+    const val P3_SWING_OFF = 26
+    const val P3_SWING_ON = 27
+    /** EDIT HOME'S TOP-SCREEN PREVIEW (Book b85, PadMap m198): page-3 codes 32 (none) / 33-35 In combat / 36-39 Party mode
+     *  ([EditPreview.code]) - the page's last free codes */
+    const val P3_PV_OFF = 32
+    const val P3_PV_LAST = 39
+    fun previewCells(code: Int): List<Pair<String, Int>> = page3(code.coerceIn(P3_PV_OFF, P3_PV_LAST))
     /** the sticky realm question's codes (Book b74, test build 1515): [KeyPick.NEW_CODE] 9 = "a new character", [KeyPick.FIRST_CODE] 10
      *  .. 19 = the add-on's candidates 1-10 (KeyPick sends them; HomeLayoutStoreTest keeps these two equal to KeyPick's) */
     const val P3_KEY_NEW = 9
@@ -774,9 +969,169 @@ object PadMapModel {
      *  22-23): PadTabCodesTest keeps them apart */
     val PAGE3_CODES: kotlin.collections.Map<String, IntRange> = mapOf("macro pages" to 0..3, "extra folds" to 4..8,
         "key question" to P3_KEY_NEW..P3_KEY_LAST,
-        "toolbar mirror" to P3_MIRROR_OFF..P3_MIRROR_ON, "top combat bar" to P3_TOP_OFF..P3_TOP_ON)
+        "toolbar mirror" to P3_MIRROR_OFF..P3_MIRROR_ON, "top combat bar" to P3_TOP_OFF..P3_TOP_ON,
+        "fight cast bar" to P3_CAST_OFF..P3_CAST_ON, "top bar swing" to P3_SWING_OFF..P3_SWING_ON,
+        "hold chooser" to P3_HOLD..P3_HOLD,       // m190 / Book b79; b80: code 28, off the swing's 26
+        "hold time" to P3_HOLD_SHORT..P3_HOLD_LONG,                                              // m194 / Book b82
+        "edit preview" to P3_PV_OFF..P3_PV_LAST)                                                 // m198 / Book b85
+    /** SINGLE SCREEN MODE (Book b86, PadMap m199): THE FOURTH PAGE - padtab 39, 38, 0, then N (the second page's 0 is its pick; the third
+     *  page's 0-39 are all taken): 0 / 1 = the app's single screen mode off / on ([SingleTop]: in memory only on the add-on's side) */
+    const val P4_SINGLE_OFF = 0
+    const val P4_SINGLE_ON = 1
+    fun page4(code: Int): List<Pair<String, Int>> = listOf(ROW_PADTAB to 39, ROW_PADTAB to 38, ROW_PADTAB to 0, ROW_PADTAB to code)
+    /** THE LEGACY ROOM (Book b104, feat/legacy-room; the user, 2026-12-08: "We need to develope the collection and legacy talent pages"):
+     *  page-4 code 6, the NEXT padtab column is the Legacy room's op (LegacyModel.opCells). Codes 7-10 are the Collections room's (the user's pick
+     *  2026-12-08: "Legacy gives back 4"; COLLECTIONS_LEGACY_PLAN.md section 6: for the Collections room). A swallowed page pick leaves
+     *  39, 38, 6 for the SECOND page: the Controller room's chooser tab (nothing outside that room) */
+    const val P4_LEGACY = 6
+    const val P4_LEGACY_LAST = 6
+    /** THE COLLECTIONS ROOM'S DOOR (Book b104, feat/collections-room; the user's ruling on the codes: "Legacy gives back 4"): page-4 code
+     *  7 = the room shows (its add-on takes the controller), 8 = it was left; 9-10 kept for that room. No game action. A swallowed page
+     *  pick leaves 39, 38, 7 / 8 for the SECOND page: the Controller room's chooser tabs (nothing outside that room) */
+    const val P4_COLL_OPEN = 7
+    const val P4_COLL_CLOSE = 8
+    const val P4_COLL_LAST = 10
+    /** Book b96 (feat/wheel-game-windows): the Controller room's chooser tab 6 by touch (ChooserTabs.touchCells: Mounts' tab moved the
+     *  sixth past the second page's codes 6-10) */
+    const val P4_CHOOSER_TAB6 = 34
+    /** COOLDOWN NUMBERS (Book b98, PadMap m221, ActionBar nbar42; the user, 2026-12-05: "We need to add a setting to show cooldown numbers
+     *  on both the tap to cast bar and action bar"): page-4 code 35 = off, 36 = on (CastSettings.cdNumbers). In memory only on the
+     *  add-on's side, display only; said back in dpadState's `cn`. A swallowed page pick leaves 39, 38, 35 / 36 for the SECOND page:
+     *  the Spellbook room's profession / pet tab touches (nothing outside that room) */
+    const val P4_CD_NUMBERS_OFF = 35
+    const val P4_CD_NUMBERS_ON = 36
+    fun cdNumbersCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_CD_NUMBERS_ON else P4_CD_NUMBERS_OFF)
+    /** THE APP DRAWS THE TOP WINGS (feat/app-wings: Book b99, PadMap m224, ActionBar nbar45; the user's pick 2026-12-05 "App draws
+     *  both"): page-4 code 33 (b94's save, unmapped since b95), the NEXT padtab column 1 = the app's layer draws them (a lease the app
+     *  renews, WingsHandoff.RENEW_MS) / 0 = the add-on's Wings as before; said back in dpadState's `aw`. A swallowed page pick leaves
+     *  39, 38, 33 for the SECOND page: the Spellbook room's tab touch (nothing outside that room) */
+    const val P4_APP_WINGS = 33
+    fun appWingsCells(on: Boolean): List<Pair<String, Int>> = page4(P4_APP_WINGS) + (ROW_PADTAB to if (on) 1 else 0)
+    /** issue 699 (one screen mode drew Nintendo faces with Xbox chosen): the Button glyphs ride code 33's value as 10 + [glyphCode]
+     *  (the add-on keeps it in its own saved table; display only); said back in dpadState's `gs` */
+    fun glyphCode(layout: CastSettings.ButtonLayout): Int = when (layout) {
+        CastSettings.ButtonLayout.NINTENDO -> 0
+        CastSettings.ButtonLayout.XBOX -> 1
+        CastSettings.ButtonLayout.PLAYSTATION -> 2
+    }
+    fun glyphCells(code: Int): List<Pair<String, Int>> = page4(P4_APP_WINGS) + (ROW_PADTAB to 10 + code.coerceIn(0, 2))
+    /** the int/1533 review (Book b87, PadMap m202): the app's session bump after a SHORT fire (HoldRelease.bump, 0-3 steps of 34 ms),
+     *  page-4 codes - the add-on's fire point adds it, so the top screen's ring fills when the launcher lets the press go. Round 2
+     *  (Book b88): codes 11-14, were 2-5 - a swallowed pick (TapPad's 0.25 s repeat guard took the batch's 0: a column-0 tab touch just
+     *  before) leaves 39, 38, code for the SECOND page, whose 2 / 3 turn and save Bar in Party mode; its 11-14 are the Spellbook room's
+     *  tab touches (nothing outside that room on its book; never in the Controller room, where column 0 is touched) */
+    const val P4_BUMP_0 = 11
+    const val P4_BUMP_LAST = 14
+    fun bumpCells(steps: Int): List<Pair<String, Int>> = page4(P4_BUMP_0 + steps.coerceIn(0, P4_BUMP_LAST - P4_BUMP_0))
+    /** q10 A RADIAL'S CHOSEN ICON (Book b91, Radial q10): page-4 code 15 + radial (16-21), then its file id in six base-16 digits, most
+     *  significant first - the 1st / 3rd / 5th on columns 0-15, the 2nd / 4th / 6th on 16-31 (never one column twice in a row: TapPad's
+     *  repeat guard). A swallowed page pick leaves 39, 38, 16-21 for the second page: the Spellbook room's tab touches (harmless here) */
+    const val P4_RICON_0 = 16
+    const val P4_RICON_LAST = 21
+    const val RICON_MAX = 0xFFFFFF
+    /** radial [slot]'s chosen icon [fid] (0 = cleared) as taps, or null (no such radial, a file id past six digits) */
+    fun radialIconCells(slot: Int, fid: Int): List<Pair<String, Int>>? {
+        if (slot !in 1..(P4_RICON_LAST - P4_RICON_0 + 1) || fid !in 0..RICON_MAX) return null
+        return page4(P4_RICON_0 + slot - 1) + (0 until 6).map { n -> ROW_PADTAB to (((fid shr (4 * (5 - n))) and 15) + if (n % 2 == 0) 0 else 16) }
+    }
+    /** SINGLE SCREEN MODE'S LAYOUT EDITOR (Book b91, PadMap m210): the Wings' place for single screen mode, page-4 codes 22-27 pick one of
+     *  its six values (Home layout's spread / lift / scale, then Combat layout's: SingleLayout.wingsWire) and the NEXT padtab column is the
+     *  value (0-39, 20 = the add-on's own place); in memory only on the add-on's side, display only, set out of combat (SingleLayout.wingsCells).
+     *  int/1549: 22-27, were 20-25 - fix/radial-icons' 16-21 took 20 / 21 (codes 2-10, 15 and 28-37 stay free) */
+    const val P4_WINGS_0 = 22
+    const val P4_WINGS_LAST = 27
+    /** THE WINGS' FADE (SingleVision; the user's pick 2026-12-01: "When a menu opens the Wings fade out, not lift"; Book b93, PadMap
+     *  m215, ActionBar nbar40): page-4 code 28, then the NEXT padtab column - 1 = a menu is up over the game (the Wings fade out over
+     *  SingleVision.DIM_MS), 0 = none (they come back). In memory only on the add-on's side, display only, single screen mode only (the
+     *  mode's lease ends it too); said back in dpadState's `mu`. A swallowed page pick leaves 39, 38, 28 for the SECOND page: its 28 is
+     *  the Spellbook room's tab touch (nothing outside that room) */
+    const val P4_WINGS_FADE = 28
+    fun wingsFadeCells(faded: Boolean): List<Pair<String, Int>> = page4(P4_WINGS_FADE) + (ROW_PADTAB to if (faded) 1 else 0)
+    /** SMART GRAPHICS' MENU (Book b94, Hub hub90; the user, 2026-12-02: "the main one for now is enabling the smart mode, setting a FPS
+     *  target and render scale minimum"). Book b95 / Hub hub91 (feat/fsg-presets; the user, the same day: "I want smart graphics to just
+     *  have 2 options. Open world / City" with five presets each): page-4 codes 29-32 - 29 smart mode (the NEXT padtab column 0 off / 1
+     *  on), 30 / 31 the Open world / City preset (the next FOUR columns: the target fps and the lowest render %, each in two base-16
+     *  digits, the first of each pair on 0-15, the second on 16-31, never one column twice in a row: the add-on applies the pair itself
+     *  when the place kind changes), 32 Measure this spot (test builds; the next column 0 stop / 1 start, frame generation off / 2 start,
+     *  frame generation on). 33 (b94's Save as city profile) is free again. A swallowed page pick leaves 39, 38, 29-32 for the SECOND
+     *  page: the Spellbook room's tab touches (nothing outside that room) */
+    const val P4_FSG_MODE = 29
+    const val P4_FSG_OW = 30
+    const val P4_FSG_CITY = 31
+    /** fix/fsg-six-steps: Measure this spot is gone - the app sends no 32; Book b96 still routes it to the Hub (hub95 answers "unknown"),
+     *  so it stays reserved here until the next Book change frees it */
+    const val P4_FSG_MEASURE = 32
+    fun fsgModeCells(on: Boolean): List<Pair<String, Int>> = page4(P4_FSG_MODE) + (ROW_PADTAB to if (on) 1 else 0)
+    /**
+     * feat/city-cpu (Hub hub94; the owner's pick 2026-12-02, "Yes, add it"): "Use the default here" - code 29 with the value 2 (Book
+     * b94 hands any value to WC.fsg.cmd("mode", v): no Book change); the Hub sets this place's or this place kind's Smart Graphics
+     * profile back to Default through Smart Graphics' own functions. A Hub before hub94 would read the 2 as smart mode Off, so the app
+     * sends it only to hub94 or later (SmartGraphicsMenu.useDefaultHere)
+     */
+    fun fsgDefaultHereCells(): List<Pair<String, Int>> = page4(P4_FSG_MODE) + (ROW_PADTAB to 2)
+    /** [code] (30 Open world / 31 City) with its [target] fps and lowest render [floor] % (each 0-255) in four digits; null = no such
+     *  code or value */
+    fun fsgPresetCells(code: Int, target: Int, floor: Int): List<Pair<String, Int>>? {
+        if (code != P4_FSG_OW && code != P4_FSG_CITY || target !in 0..255 || floor !in 0..255) return null
+        return page4(code) + listOf(ROW_PADTAB to target / 16, ROW_PADTAB to 16 + target % 16, ROW_PADTAB to floor / 16, ROW_PADTAB to 16 + floor % 16)
+    }
+    /** both presets in one batch (Open world, then City); null = a value out of range */
+    fun fsgPresetsCells(owTarget: Int, owFloor: Int, cityTarget: Int, cityFloor: Int): List<Pair<String, Int>>? {
+        val a = fsgPresetCells(P4_FSG_OW, owTarget, owFloor) ?: return null
+        val b = fsgPresetCells(P4_FSG_CITY, cityTarget, cityFloor) ?: return null
+        return a + b
+    }
+    /** BUTTON MODES (feat/button-modes: Book b101, PadMap m226; the user, 2026-12-06: "Each of these settings should be on the button
+     *  menu on the right in the controller menu for each button"): page-4 code 37, then the NEXT padtab column is the value
+     *  ([ButtonModes]: 1 / 2 main on the release / press, 3 / 4 second action Hold / Double tap, 5-9 the hold's looks 2-6, 10-19 the
+     *  double tap's window) for the place the Controller room shows; set out of combat, per character (the hold store). A swallowed
+     *  page pick leaves 39, 38, 37 for the SECOND page: the Spellbook room's tab touch (nothing outside that room) */
+    const val P4_HOLD_MODE = 37
+    fun holdModeCells(v: Int): List<Pair<String, Int>> = page4(P4_HOLD_MODE) + (ROW_PADTAB to v)
+    /** m230 THE SKILL ALERT (Book b108): code 37, then 20 (the Press skill's) / 21 (the Hold skill's), then the op (PadMap OV.alert.OPS:
+     *  0 off, 1 on, 2-5 the style, 6-11 the colour, 12-14 the intensity, 15-17 the speed, 18 ready, 19 a buff missing) */
+    fun alertCells(alt: Boolean, op: Int): List<Pair<String, Int>> = page4(P4_HOLD_MODE) + (ROW_PADTAB to (if (alt) 21 else 20)) + (ROW_PADTAB to op)
+    /** feat/button-modes THE LT / RT PROBE (test builds only; the user's pick 2026-12-07: "Probe it on the Thor first"): Book's
+     *  fourth-page code 38 starts PadMap's read-only probe (LtRtProbe: sent by a test build only) */
+    const val P4_LTRT_PROBE = 38
+    /** p69 A FINGER'S BIND (Book b102; the user, 2026-12-07: "selecting bind, the D pad seems to not move over to the side of the window
+     *  to move around the binds selection"): page-4 code 2 opens the add-on's own chooser on the button (or bar slot) the room's cursor
+     *  is on, as A does there - so the D-pad walks it, A picks and B backs out (no game action; the room held only) */
+    const val P4_CHOOSE = 2
+    fun chooseCells(): List<Pair<String, Int>> = page4(P4_CHOOSE)
+    /** p70 GENERAL'S SECTIONS BY TOUCH (Book b103; the user, 2026-12-07: "combine the general, professions and mounts into one tab similar
+     *  to the other menu"): page-4 codes 3-5 = a finger on the chooser's General section k (1 General, 2 Professions, 3 Mounts:
+     *  ChooserTabs.GCATS) folds / opens it in the add-on's chooser too (no game action; the room held only) */
+    const val P4_GEN_FOLD0 = 3
+    const val P4_GEN_FOLD_LAST = 5
+    fun genFoldCells(k: Int): List<Pair<String, Int>> = page4(P4_GEN_FOLD0 + k.coerceIn(1, 3) - 1)
+    /** every page-4 code in use: SingleTopTest keeps them apart */
+    val PAGE4_CODES: kotlin.collections.Map<String, IntRange> = mapOf("single screen mode" to P4_SINGLE_OFF..P4_SINGLE_ON,
+        "hold bump" to P4_BUMP_0..P4_BUMP_LAST, "radial icon" to P4_RICON_0..P4_RICON_LAST,
+        "single wings" to P4_WINGS_0..P4_WINGS_LAST, "wings fade" to P4_WINGS_FADE..P4_WINGS_FADE,
+        "smart graphics" to P4_FSG_MODE..P4_FSG_MEASURE, "app wings" to P4_APP_WINGS..P4_APP_WINGS,
+        "chooser tab 6" to P4_CHOOSER_TAB6..P4_CHOOSER_TAB6, "cooldown numbers" to P4_CD_NUMBERS_OFF..P4_CD_NUMBERS_ON,
+        "hold modes" to P4_HOLD_MODE..P4_HOLD_MODE, "ltrt probe" to P4_LTRT_PROBE..P4_LTRT_PROBE,
+        "choose" to P4_CHOOSE..P4_CHOOSE, "general's sections" to P4_GEN_FOLD0..P4_GEN_FOLD_LAST,
+        "legacy" to P4_LEGACY..P4_LEGACY_LAST, "collections" to P4_COLL_OPEN..P4_COLL_LAST,
+        "tooltip stick hold" to P4_TIP_HOLD..P4_TIP_HOLD)
+    /** THE TOOLTIP'S STICK HOLD (feat/tooltip-scroll: Book b107, Interact i190; the user's pick 2026-12-08: "contextual, hold the camera if
+     *  the tooltip calls for it"): page-4 code 39 (free again since b106), then the NEXT padtab column 1 = a room's cut tooltip scrolls by
+     *  the right stick, keep it from the camera / 0 = let go ([TipHold]; a lease the app renews every TipHold.RENEW_MS, the add-on lets
+     *  go 10 s after the last 1). No binding, no CVar. A swallowed page pick leaves 39, 38, 39 for the SECOND page: nothing there */
+    const val P4_TIP_HOLD = 39
+    fun tipHoldCells(on: Boolean): List<Pair<String, Int>> = page4(P4_TIP_HOLD) + (ROW_PADTAB to if (on) 1 else 0)
+    fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
+    /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
+    fun wingsPlace(s: String?): List<Int>? {
+        val parts = s?.split(',')?.map { it.trim().toIntOrNull() } ?: return null
+        if (parts.size != 6 || parts.any { it == null || it !in 0..39 }) return null
+        return parts.map { it!! }
+    }
     fun mirrorCells(on: Boolean): List<Pair<String, Int>> = page3(if (on) P3_MIRROR_ON else P3_MIRROR_OFF)
     fun combatTopCells(on: Boolean): List<Pair<String, Int>> = page3(if (on) P3_TOP_ON else P3_TOP_OFF)
+    fun fightCastCells(top: Boolean): List<Pair<String, Int>> = page3(if (top) P3_CAST_ON else P3_CAST_OFF)
+    fun fightSwingCells(on: Boolean): List<Pair<String, Int>> = page3(if (on) P3_SWING_ON else P3_SWING_OFF)
     /** the tab's index (1-4) by its name */
     fun tabOf(view: String) = when (view) { "ds" -> 2; "combat" -> 3; "radial" -> 4; "party" -> 5; "castbar" -> 6; "cbfight" -> 7; "pbar" -> 8; else -> 1 }
     /** the room's tabs in order (PadTabCtl's TABS; p33: the 5th, Party mode; p53: the 6th, the Cast bar, opened by padtab 39 then 29) */

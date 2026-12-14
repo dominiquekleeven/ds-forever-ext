@@ -55,7 +55,11 @@ end
 -- MAX_LINE BYTES, so a letter of two or more bytes (Cyrillic, accents, CJK) could be split between two lines; the app decodes each
 -- line's bytes on their own, and both halves became U+FFFD ("?"). A cut now steps back off UTF-8 continuation bytes (0x80-0xBF), so
 -- every part holds whole letters (a part is at most 3 bytes shorter). An ASCII document is cut exactly where it was.
-WC.SINKV = "sink1"
+-- sink2 (test build 1529, the user's pick 2026-11-24: "Lighter add-ons + log" = "... fewer add-on flushes in fights ..."): in a fight
+-- (InCombatLockdown) the throttle's interval is FLUSH_COMBAT 0.3 s instead of 0.2 s - each flush is ~60 KB of pad lines whatever it
+-- carries, so a walking fight paid five a second; now three. Out of a fight nothing changed. And WC.push makes no closure per call
+-- (one function, made once). A flush the player waits for in a fight (a loading screen's word: WC.flush) is not throttled, as before.
+WC.SINKV = "sink2"
 -- the parts of [json], each at most MAX_LINE bytes, never ending inside a UTF-8 letter
 function WC.cuts(json, max)
     max = max or MAX_LINE
@@ -145,6 +149,14 @@ local lastFlushAt = 0
 -- often enough to keep END-TO-END LATENCY down -- and the app hides the rest of that in its
 -- playback buffer. Going the other way from here costs frames in the game, not just bytes.
 local FLUSH_INTERVAL = 0.2
+-- sink2: in a fight (see WC.SINKV)
+local FLUSH_COMBAT = 0.3
+local function flushInterval()
+    local icl = _G.InCombatLockdown
+    if type(icl) == "function" and icl() then return FLUSH_COMBAT end
+    return FLUSH_INTERVAL
+end
+WC.flushInterval = flushInterval            -- (the harness reads it)
 
 -- Throttled push: call it as often as you like. It flushes at most every FLUSH_INTERVAL,
 -- which bounds both the latency AND the log volume (~24 KB/s at 2 s).
@@ -175,9 +187,10 @@ local function retry()
     retryQueued = false
     if pendingBytes <= 0 then return end
     local quiet = GetTime() - lastRefusedAt
-    if quiet < FLUSH_INTERVAL then
+    local iv = flushInterval()
+    if quiet < iv then
         retryQueued = true
-        C_Timer.After(FLUSH_INTERVAL - quiet, retry)
+        C_Timer.After(iv - quiet, retry)
         return
     end
     WC.pushThrottled()
@@ -186,11 +199,12 @@ end
 function WC.pushThrottled()
     if pendingBytes <= 0 then return end
     local now = GetTime()
-    if now - lastFlushAt < FLUSH_INTERVAL then
+    local iv = flushInterval()
+    if now - lastFlushAt < iv then
         lastRefusedAt = now
         if not retryQueued then
             retryQueued = true
-            C_Timer.After(FLUSH_INTERVAL, retry)
+            C_Timer.After(iv, retry)
         end
         return
     end
@@ -199,6 +213,11 @@ function WC.pushThrottled()
 end
 
 local flushQueued = false
+-- sink2: the end-of-frame push, made once (it was a new closure per WC.push)
+local function pushNow()
+    flushQueued = false
+    WC.pushThrottled()
+end
 -- Ask for a push. Many callers in one frame produce exactly one pad burst.
 --
 -- THIS GOES THROUGH THE THROTTLE TOO. It did not, and that is why the measured flush rate was
@@ -207,17 +226,99 @@ local flushQueued = false
 function WC.push()
     if flushQueued then return end
     flushQueued = true
-    C_Timer.After(0, function()
-        flushQueued = false
-        WC.pushThrottled()
-    end)
+    C_Timer.After(0, pushNow)
 end
 
 -- Send now, push at end of frame.
-function WC.emit(tbl)
-    WC.send(WC.encode(tbl))
+-- fb1: json, when given, is tbl already encoded (WC.encode / WC.encodeWith's output, made for a dedup key): sent as it is, not encoded
+-- a second time
+function WC.emit(tbl, json)
+    WC.send(type(json) == "string" and json or WC.encode(tbl))
     WC.push()
 end
 
 function WC.seqNow() return seq end
 
+
+-- fb1 THE SNAPSHOT RIDERS, ONE PER FRAME (fix/addon-frame-budget; the user, 2026-12-03: "I want a REALLY hard look at stutters in
+-- general. its my number one personal problem right now and I want it fixed"). Every add-on that re-sends its document with Core's
+-- snapshot used to hook WC.snapshot (hooksecurefunc), so on the 15 s heartbeat's sixth stage and on every map change ALL of them
+-- (Spells, Quests, Character, Professions, Hub, Interact, Social, Calendar, Group Finder, PadMap, the action bar's state ...) collected,
+-- encoded and sent inside ONE game frame: 50-150 ms on the heartbeat, more on a zone change. Now they register here instead
+-- (WC.onSnapshot(name, fn), fn(reason) exactly as the hook was) and Core.lua's WC.snapshot runs them through WC.runRiders(reason):
+--   * "heartbeat" and "zone": QUEUED, and drained ONE RIDER PER FRAME (a C_Timer.After(0) chain). Each rider still runs with the same
+--     reason, so every document the app got before still comes, only spread over the next frames. A rider already queued is not queued
+--     twice (a zone beats a heartbeat: its reason is kept). A heartbeat's riders are never run in a fight (core2's rule, as before:
+--     they rode a stage that never ran in one): a fight that starts mid-drain drops them and owes the heartbeat (WC.heartOwed, sent at
+--     PLAYER_REGEN_ENABLED); a zone's riders keep draining (they ran in a fight before too).
+--   * every other reason (login, manual, an event's snapshot): all riders at once, as the hooks ran.
+-- Each rider runs under pcall (one rider's error never stops the others). An add-on loaded where this does not exist (an older core)
+-- falls back to its old hook.
+local riders, riderOf = {}, {}
+WC.riders = riders
+function WC.onSnapshot(name, fn)
+    if type(fn) ~= "function" then return end
+    local r = riderOf[name]
+    if r then r.fn = fn; return end                          -- registered twice (a re-run login handler): the newer function
+    r = { name = name, fn = fn }
+    riders[#riders + 1] = r
+    riderOf[name] = r
+end
+local DEFER = { heartbeat = true, zone = true }
+-- 1601 (the user, 2026-12-06: the Questie areas and the Polestar bubble 5-10 minutes late on 1600): the queue's last rider is qTail, never
+-- #queue - Lua 5.1's length of a table whose front the drain emptied may be any border (0 among them), so a rider appended mid-drain
+-- could land below qHead, never run, and keep its `queued` mark: never queued again
+local queue, qHead, qTail, draining = {}, 1, 0, false
+WC.riderStats = { ran = 0, frames = 0, dropped = 0, err = nil }
+local function runOne(r, reason)
+    WC.riderStats.ran = WC.riderStats.ran + 1
+    local ok, err = pcall(r.fn, reason)
+    if not ok and not WC.riderStats.err then WC.riderStats.err = tostring(r.name) .. ": " .. tostring(err):sub(1, 200) end
+end
+local drain
+drain = function()
+    draining = false
+    local r = queue[qHead]
+    if not r then queue, qHead, qTail = {}, 1, 0; return end
+    local reason = r.queued
+    if reason ~= "zone" then                                  -- core6: a heartbeat's and the coalesced chain's (fight end) riders
+        local icl = _G.InCombatLockdown
+        if type(icl) == "function" and icl() then             -- a fight began: the heartbeat's riders wait for its end
+            for i = qHead, qTail do
+                local x = queue[i]
+                if x.queued ~= nil and x.queued ~= "zone" then x.queued = nil; WC.riderStats.dropped = WC.riderStats.dropped + 1 end
+            end
+            local keep = {}
+            for i = qHead, qTail do if queue[i].queued then keep[#keep + 1] = queue[i] end end
+            queue, qHead, qTail = keep, 1, #keep
+            WC.heartOwed = true
+            if queue[1] then draining = true; C_Timer.After(0, drain) end
+            return
+        end
+    end
+    queue[qHead] = nil
+    qHead = qHead + 1
+    r.queued = nil
+    WC.riderStats.frames = WC.riderStats.frames + 1
+    runOne(r, reason)
+    if qHead <= qTail then draining = true; C_Timer.After(0, drain) else queue, qHead, qTail = {}, 1, 0 end
+end
+-- core6: queued = true queues any reason (Core.lua's coalesced chain: the bar's events and the fight's end, WC.snapshotLater); in a
+-- fight those wait like a heartbeat's (dropped, the heartbeat owed), so the fight's end never runs a rider twice nor in the next fight
+function WC.runRiders(reason, queued)
+    if queued or DEFER[reason] then
+        for _, r in ipairs(riders) do
+            if r.queued then
+                if reason == "zone" then r.queued = "zone" end
+            else
+                r.queued = reason
+                qTail = qTail + 1
+                queue[qTail] = r
+            end
+        end
+        if not draining and queue[qHead] then draining = true; C_Timer.After(0, drain) end
+        return
+    end
+    for _, r in ipairs(riders) do runOne(r, reason) end
+end
+function WC.ridersPending() return qTail - qHead + 1 end

@@ -5,6 +5,9 @@ not legal clearance or an assertion that the source/rights gaps below are closed
 Application fork: GPL-3.0; LICENSE retained. Ancestry: WoW Forever for Android,
 GameNative, Pluvia and Winlator contributors; inherited THIRD_PARTY_NOTICES kept.
 No old private repository history is part of this source snapshot.
+Contributed changes ported in: PR 615 by RenaeTheRaven (frame limit with native frame generation, 30 fps choice,
+ResampleQuality, staged heartbeat, fixed X surface, render size); PR 628 by divinesitcom (newer third-party add-on
+pins and the checks before an add-on goes in); see THIRD_PARTY_NOTICES.
 
 ## Four Pinned Runtime Archives
 
@@ -60,6 +63,12 @@ what ships.
 - box64 archives (0.4.2), PulseAudio runtime/archive (including13.0 native libs),
   libsndfile and libltdl need release-matching source/revision/build recipes and
   their applicable GPL/LGPL/MIT notices. Generic project links do not close this.
+- gnaudio-guest-20261130.tzst (Sound path: Direct, opt-in): GameNative's GNAudio ALSA plugin, LGPL-2.1-or-later.
+  DS Forever rebuilt it from unmodified public revision `fae5e10ab9ca3983d982de4d0f89fe451577049e` on 14 December 2026.
+  The source archive `gamenative-audio-fae5e10-source.tar.gz` is in `licenses/gnaudio/` and attached to the release.
+  Archive SHA-256: `2d409381224bf54b303beb269fadb3c85e7f7d9623327838b4e284fe44b62cd8`.
+  The build receipt records the exact source, toolchain, and payload hashes. Host tests and the upstream payload check passed.
+  This closes the new audio payload's source-revision gap. It does not clear unrelated inherited publication holds below.
 - liblsfg-vk-layer.so: inherited notices distinguish MIT early releases from
   GPL later versions. Determine the exact shipped binary's revision/terms.
 - libahbimage/libasurface_renderer/libevshim/libgnoverlay/DNS shim: inventory
@@ -77,6 +86,91 @@ what ships.
   as shipped unless the exact APK inventory finds them. Inherited sections are
   preserved as historical attribution, not substituted for that inventory.
 
+## Third-Party Add-ons Downloaded At Setup (Never In The APK)
+
+Settings > Add-ons downloads these from their own publishers' releases only when the player installs them
+(Polestar: the quest-guide prompt), each checked for its pinned size and SHA-256 before it goes in. None is
+inside the APK or redistributed by DS Forever; each package's own licence and notice files go into the game's
+AddOns with it. Pins as of 2026-12-08 (sizes and digests are GitHub's own, read from the GitHub API; the
+Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesitcom):
+
+| Add-on | Version (tag) | Asset | Bytes | SHA-256 | Source | Licence |
+|---|---|---|---|---|---|---|
+| Polestar (was v0.4.3.1) | v0.4.4.2 | Polestar-0.4.4.2.zip | 96,185,201 | def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec | github.com/fitzforge/polestar releases | GPL-3.0 (Polestar_Nav GPL-3.0-or-later), with its section 7 exceptions; its node spawn data MIT (Lvcid; Wuild), in its LICENSE-NODES.txt |
+| Spoken | spoken/v3.13.2 | Spoken-3.13.2.zip | 72,638,495 | d3861be4c71648ed48de56e1bb62e127a3f140f4f7b275fa76c3182e398c4808 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
+| Spoken Quests | quests-audio/v2.5.0 | SpokenQuestsAudioAll-2.5.0.zip | 1,479,966,451 | bbe702b71f00f8c3586b6fd1c7d74ba67581449513b558627dfdc9787b0eb790 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
+| Spoken Places (was Zones) | places-audio/v2.1.0 | SpokenPlacesAudio-2.1.0.zip | 456,216,109 | dc61d74619f40d7f91fa2ab8e547046a43dadac82d6095e07dd82ea335196e4b | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
+| Spoken Readables (was Books) | readables-audio/v2.3.0 | SpokenReadablesAudio-2.3.0.zip | 475,448,118 | 7ef8d681a54b8b36c3096763795d45ec85f086df1135a70668f9fe7695bebbfa | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
+| Spoken Bosses (new, opt-in) | bosses-audio/v1.0.0 | SpokenBossesAudio-1.0.0.zip | 157,070,901 | 9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
+| Manners (was v1.15.23) | v1.15.25 | Manners-v1.15.25.zip | 20,661,874 | 212bc5e01c5baa97f912b3a338b33bcdf034535d83caba4c4cab42ab4b3470a5 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
+| Forever Loot Sparkles (optional, off; was v2.1.0) | v2.2.0 | ForeverLootSparkles-v2.2.0-forever.zip | 28,288 | b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
+| Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0-beta.3) | v1.1.0 | ForeverSmartGraphics-v1.1.0.zip | 220,654 | c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
+| LevelSmith (optional, off; new, TEST BUILD first) | 1.13.0 | LevelSmith-DSForever-1.13.0.zip | 144,548 | aa8f5d9d1891ff42824314a9e50d5c06de364b0eefab50c5b159158d64b3968b | github.com/tsnider92/LevelSmith releases | All rights reserved (Pythagorean): download for your own play, no redistribution; fetched from the author's release on the player's Install, never in the APK |
+| QuestTrail (unchanged) | 3.2.1 | QuestTrail-3.2.1.zip | 7,656,314 | 3e1c72b7a159d2d895d8bee46c059d49c02fe0d54e3098b4abe5342fd98ad8b2 | CurseForge file CDN, file 9234965 | MIT (Krom) |
+
+Forever Loot Sparkles (added 2026-11-30; CurseForge project 1729017, its .toc's X-Curse-Project-ID; the repo's README
+names the author's CurseForge account, conoar): off until the player presses Install. It sets the game's CVar
+outlineModeShowLootEffectWhenDisabled to 1 at login and after a graphics preset change; the game keeps that setting
+after the add-on is removed (its card says how to switch it back). DS Forever writes no CVar for it. The pin is 2.0 or
+newer on purpose: 1.2.0 - 1.3.1 changed the soft-target / interact-key settings (self-cast and interact key issues);
+2.0.0 removed that. The SHA-256 is GitHub's digest and was recomputed from one download of the pinned zip.
+
+Forever Smart Graphics (added 2026-12-01; CurseForge project 1812448, its .toc's X-Curse-Project-ID; by HouseLegend, MIT):
+installed for everyone ONLY in a test build (an APK built with `tools/build_release.py --test-build`, BuildConfig.TEST_BUILD);
+a release build never installs it by itself (since 2026-12-03 its Settings > Add-ons card offers Install there). The owner pinned the prerelease v1.1.0-beta.3 to measure it, then its plain
+release v1.1.0 (2026-12-02, "Review and pin 1.1.0"). It writes the
+game's graphics CVars (hidden engine ones too), the Target FPS switch and, with its FPS cap option, maxFPS / useMaxFPS
+(render scale up to 200 %; never in combat); it sends nothing off the device. While it is installed and switched on with
+its smart mode on, DS Forever's own frame limit steps aside (render size and low-memory graphics never do, since 2026-12-03). The
+SHA-256 is GitHub's digest and was recomputed from one download of the pinned zip (the review of its Lua:
+C:/dsf-work/thirdparty-review/fsg-1.1.0b3/REVIEW.md, and of 1.1.0 against it:
+C:/dsf-work/thirdparty-review/fsg-1.1.0/REVIEW.md, on the build PC).
+
+Manners' GitHub v1.11.0 asset digest equals the old CurseForge pin's (20dc080b...), so the source move keeps the
+same publisher.
+
+Manners v1.15.6 (2026-11-30, test 1548; was v1.12.6): GitHub's size and digest from tools/check_addon_pins.py, MIT as before;
+its source at the tag was read for what DS Forever's PadMap calls (MannersPrompt's macro and macrotext, MannersOptions,
+MannersAPI:ModuleWelcomeOpen / DismissModuleWelcome, profile.moduleWelcome1125): unchanged, the same six folders.
+
+Polestar v0.4.4.2 and Manners v1.15.14 (2026-12-03, test 1573; were v0.4.3.1 and v1.15.6): GitHub's sizes and digests
+from tools/check_addon_pins.py, each recomputed from one download of the pinned zip; licences as before (Polestar
+GPL-3.0-only, its LICENSE unchanged; 0.4.4 adds LICENSE-NODES.txt for its MIT node spawn data, kept in its Polestar
+folder; Manners MIT, its THIRD-PARTY-NOTICES.md unchanged). Polestar adds one folder, Polestar_FreeMode (load on
+demand). Every name DS Forever calls in either is still there (tools/test_polestar_tab.py's pin guard on the 0.4.4.2
+source; the same read of the Manners 1.15.14 source); no new saved variables and no new CVar writes in either.
+
+Manners v1.15.21 and Forever Loot Sparkles v2.2.0 (2026-12-06, test 1604; were v1.15.14 and v2.1.0): GitHub's sizes and
+digests from tools/check_addon_pins.py and the GitHub API; each new version's source at its tag read through the GitHub
+API. Manners: MIT as before; the same six folders and saved variables; MannersPrompt's macro and macrotext,
+MannersOptions, MannersAPI:ModuleWelcomeOpen / DismissModuleWelcome and profile.moduleWelcome1125 unchanged (its module
+chooser now opens on the General page); no new CVar or binding writes; a worn trinket of your own is a bare "/use 13" or
+"/use 14", never taken by Smart Y. Its Manners folder adds four fonts under the SIL Open Font License 1.1 (Cinzel,
+Alegreya, MedievalSharp, IM Fell English), each with its licence file beside it, listed in its THIRD-PARTY-NOTICES.md.
+Forever Loot Sparkles 2.2.0 adds a French translation only (Locales.lua); it still sets only
+outlineModeShowLootEffectWhenDisabled, with no new CVar writes and nothing about targeting or the interact key; its
+LICENSE unchanged (GPL-3.0 text).
+
+Manners v1.15.25 (2026-12-08, test 1610; was v1.15.23, released 2026-12-08): GitHub's size and digest, read from
+the GitHub API; the source compared with 1.15.23 through GitHub's compare of the two tags. MIT as before; the same six
+folders and saved variables; MannersPrompt's macro and macrotext, MannersOptions, MannersAPI:ModuleWelcomeOpen /
+DismissModuleWelcome and profile.moduleWelcome1125 unchanged; no new CVar or binding writes. Changed: the cure-in-a-fight
+person row (its line and tooltip name the modifier, the row sits below the buttons when attached under the prompt), the
+thank and companion emote echoes counted per thank, an options-window switch fix, a battleground debug line.
+
+Manners v1.15.23 (2026-12-07, test 1606; was v1.15.21): GitHub's size and digest, checked against one download of
+the release asset; the package compared file by file with 1.15.21. MIT as before; the same six folders and saved
+variables; MannersPrompt's macro and macrotext, MannersOptions, MannersAPI:ModuleWelcomeOpen / DismissModuleWelcome
+and profile.moduleWelcome1125 unchanged; no new CVar or binding writes. New: in a fight, Manners_Combat's cure
+button gains a small secure button for you and each party member who needs the cure (its own option, "A button for
+each person in my party"); three menu textures added.
+
+Newer releases (2026-11-29): the app reads GitHub's release metadata for the installed Polestar, Spoken,
+Manners, Forever Loot Sparkles and Forever Smart Graphics packages (at most every 6 hours, metadata only; plain releases only) and shows "A newer version is out" in Settings > Add-ons.
+A newer version is downloaded only when the player presses Update, is checked for GitHub's size and digest and
+the same install checks, is marked as not tested by DS Forever, and can be undone ("Go back" to the pinned,
+tested version). DS Forever Desktop always takes the pins above.
+
 ## Artwork And Publication Boundary
 
 The Blizzard promotional banners and Wine wallpaper were replaced with existing
@@ -86,6 +180,15 @@ GPL-3.0 release, never in the APK), PC fixtures/review pictures, credentials, ca
 and old private Git history are absent. Extracted notices/profile metadata are
 not game-derived pictures/data. Source and APK zero-art checks are necessary,
 but they do not clear the remaining proprietary/source/asset rights listed above.
+
+Third-party, credited (not game-derived): `assets/thirdparty/sreyes/` carries four
+dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, https://sreyesmaps.com/),
+downloaded from his own map pages and shipped byte for byte (watermark and credits
+untouched, sha256 pinned in SreyesMaps.kt), credited under each map. His terms
+(https://sreyesmaps.com/post/proyecto-atlas-de-azeroth-forever): free use by all
+projects and add-ons; keep the watermarks and credits; credit him; no profiting
+from selling the maps or from EULA-banned services. See THIRD_PARTY_NOTICES. The
+zero-art check allows exactly these four files.
 
 No repo creation, push or publication is authorised by this inventory. Final
 public release is held until those issues and the user's separate approval are

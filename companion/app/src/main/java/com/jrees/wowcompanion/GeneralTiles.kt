@@ -28,7 +28,7 @@ interface BandPart {
 /**
  * SETTINGS > GENERAL AS PICTURE TILES (the user, 2026-11-17: "I REALLY REALLY love what you did with the top screen settings menu with
  * the pictures and want to do something similar to the other menus ... an ultra code 'beautification' task"; the beautify design,
- * section 2): the Look group is ONE tile row - Theme (wide; A opens the theme maker), Swap screens, Voice typing - and Language as a
+ * section 2): the Look group is ONE tile row - Theme (wide; A opens the theme maker), Swap screens, Voice typing, Typing (feat/text-input) - and Language as a
  * compact row; Account and Help are compact rows (88 px, the label and ONE control, no sub-caption: the terse-text rule).
  *
  * The model and the geometry, pure (no android.graphics), so the off-device tests measure them. The tiles are Top screen's: the same
@@ -43,6 +43,11 @@ object GeneralTiles {
     /** #477: the Voice typing band's second line, the Voice language stepper (previous / next in [VoiceLanguage.ORDER]) */
     const val VOICE_LANG = "voicelang"
     val VOICE_LANG_STEPS = listOf("<", ">")
+    /** feat/text-input: the Voice typing band's typing lines, the suggestion strip and Autocorrect (On / Off each) */
+    /** feat/text-input (the user's pick 2026-12-07: the typing options get "their own Typing tile", out of Voice typing) */
+    const val TYPING = "typing"
+    const val SUGGEST = "suggest"
+    const val AUTOCORRECT = "autocorrect"
     /** #477: the band's status while the Voice language needs the multilingual model and only English is on disk */
     const val NEEDS_MULTI = "Download Other languages in Add-ons"
 
@@ -50,16 +55,28 @@ object GeneralTiles {
     data class Slot(val id: String, val wide: Boolean = false)
 
     /** the Look row's tiles: Swap screens only with a second screen (a slot that does not apply is not drawn) */
-    fun slots(swapOffered: Boolean): List<Slot> = listOfNotNull(Slot(THEME, wide = true), if (swapOffered) Slot(SWAP) else null, Slot(VOICE))
+    fun slots(swapOffered: Boolean): List<Slot> =
+        listOfNotNull(Slot(THEME, wide = true), if (swapOffered) Slot(SWAP) else null, Slot(VOICE), Slot(TYPING))
 
     /** a tile's name (display words; Tr.t by the drawer) */
-    val NAMES = mapOf(THEME to "Theme", SWAP to "Swap screens", VOICE to "Voice typing")
+    val NAMES = mapOf(THEME to "Theme", SWAP to "Swap screens", VOICE to "Voice typing", TYPING to "Typing")
+
+    /** the Typing tile's value word: both on = On, both off = Off, else the one that is on */
+    fun typingWord(suggestions: Boolean, autocorrect: Boolean): String = when {
+        suggestions && autocorrect -> "On"
+        suggestions -> "Suggestions only"
+        autocorrect -> "Autocorrect only"
+        else -> "Off"
+    }
 
     /** the compact rows, in their groups' order */
     enum class Row(val label: String) {
         LANGUAGE("Language"), LOGIN("Battle.net login"), GAME_ACCOUNT("Game account"), WINDOWS_ID(WindowsId.ROW_ID),
-        // the user, 2026-11-18 (upstream v2.4.5's Browser login, opt-in): Off / On, from the next game start
+        // the user, 2026-11-18 (upstream v2.4.5's Browser login, opt-in): Off / On, from the next game start; 2026-11-24 its words are
+        // the start screen Menu's: "Battle.net sign-in: Saved login / Blizzard's page" (one setting)
         BROWSER_LOGIN(BrowserLogin.ROW_ID),
+        // 2026-11-23: Recommended / the test drivers this APK carries (GraphicsDriver), from the next Play
+        GRAPHICS_DRIVER(GraphicsDriver.ROW_ID),
         WINDOWS_RESTART("Restart the game"), REPORT("Problem report"), RELOAD("Reload game UI"), STATUS("Status"),
         // the user, 2026-11-19 ("reset to defaults buttons, split into four"): General > Reset, one full-width button each (ResetPlan)
         RESET_SETTINGS("Reset settings"), RESET_LAYOUTS("Reset layouts"), RESET_SKILLS("Reset skills"), RESET_ALL("Reset everything"),
@@ -68,11 +85,14 @@ object GeneralTiles {
     }
 
     /** [g]'s compact rows now: the login row only when the host has it; Restart the game only while the running game used the other ID
-     *  or signed in the other way (Browser login) */
-    fun rows(g: SettingsTabs.Group, loginRow: Boolean, winIdRestart: Boolean): List<Row> = when (g) {
+     *  or signed in the other way (Browser login), and under Graphics driver while it started with the other driver ([driverRestart]);
+     *  Graphics driver only where a test driver applies ([GraphicsDriver.rowShown]) */
+    fun rows(g: SettingsTabs.Group, loginRow: Boolean, winIdRestart: Boolean, driverRestart: Boolean = false,
+             driverRow: Boolean = GraphicsDriver.rowShown()): List<Row> = when (g) {
         SettingsTabs.Group.LOOK -> listOf(Row.LANGUAGE)
         SettingsTabs.Group.ACCOUNT -> listOfNotNull(if (loginRow) Row.LOGIN else null, Row.GAME_ACCOUNT, Row.WINDOWS_ID,
             Row.BROWSER_LOGIN, if (winIdRestart) Row.WINDOWS_RESTART else null)
+        SettingsTabs.Group.GRAPHICS -> if (!driverRow) emptyList() else listOfNotNull(Row.GRAPHICS_DRIVER, if (driverRestart) Row.WINDOWS_RESTART else null)
         SettingsTabs.Group.HELP -> listOf(Row.REPORT, Row.RELOAD, Row.STATUS)
         SettingsTabs.Group.RESET -> listOf(Row.RESET_SETTINGS, Row.RESET_LAYOUTS, Row.RESET_SKILLS, Row.RESET_ALL)
         SettingsTabs.Group.SUPPORT -> listOf(Row.SUPPORT)
@@ -86,6 +106,8 @@ object GeneralTiles {
     }
     /** a row that is ONE button across it, its words on the button (Support the Project, the Reset buttons) */
     fun wide(r: Row): Boolean = r == Row.SUPPORT || resetOf(r) != null
+    /** Keep the existing choice label. Ext's retained helper does not skip the account list. */
+    const val REMEMBERED = "Remembered"
     /** the note on Reset layouts / skills with no character known yet */
     const val NO_CHARACTER = "No character yet"
 
@@ -233,13 +255,14 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
     private var voiceNeeds = false
 
     init {
-        Theme.onChange { postInvalidate() }
-        Settings.onChange { post { relayout() } }
+        context.atHostEnd(Theme.onChange { postInvalidate() })
+        context.atHostEnd(Settings.onChange { post { relayout() } })
         ReportFlow.init(context)
-        ReportFlow.onChange { postInvalidate() }
-        WindowsId.onChange { post { relayout() } }
+        context.atHostEnd(ReportFlow.onChange { postInvalidate() })
+        context.atHostEnd(WindowsId.onChange { post { relayout() } })
         BrowserLogin.onChange { post { relayout() } }
-        if (group == SettingsTabs.Group.HELP) StatusLine.onChange = { post { invalidate() } }
+        context.atHostEnd(GraphicsDriver.onChange { post { relayout() } })
+        if (group == SettingsTabs.Group.HELP) { StatusLine.onChange = { post { invalidate() } }; context.hostOwn(StatusLine::onChange, null) }
     }
 
     /** the room left: the Swap screens picture's decoded crop goes (a later draw decodes it again); the Theme tile's Home crop goes with
@@ -264,7 +287,9 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
     // ---------------------------------------------------------------- the model now
 
     private fun slots(): List<GeneralTiles.Slot> = if (group == SettingsTabs.Group.LOOK) GeneralTiles.slots(ScreenSwap.offered) else emptyList()
-    private fun rows(): List<GeneralTiles.Row> = GeneralTiles.rows(group, host.loginRow, winIdRestart())
+    private fun rows(): List<GeneralTiles.Row> = GeneralTiles.rows(group, host.loginRow, winIdRestart(), driverRestart())
+    private fun driverRestart(): Boolean =
+        GraphicsDriver.showRestart(host.gameRunning(), SetupBridge.restarting, GraphicsDriver.launched?.choice, Settings.graphicsDriver)
 
     private fun winIdRestart(): Boolean = WindowsId.showRestart(host.gameRunning(), SetupBridge.restarting, WindowsId.launched, Settings.windowsId) ||
         BrowserLogin.showRestart(host.gameRunning(), SetupBridge.restarting, BrowserLogin.launched, Settings.browserLogin)
@@ -296,6 +321,11 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             // #477: the Voice language (Same as the app, Auto-detect, Whisper's languages): a stepper, while voice typing is on
             if (Settings.voiceTyping != Voice.Mode.OFF) BandLine(GeneralTiles.VOICE_LANG, "Voice language", GeneralTiles.VOICE_LANG_STEPS, -1,
                 value = VoiceLanguage.label(Settings.voiceLanguage, Tr.lang()), stepper = true) else null)
+        // feat/text-input (the user 2026-12-07: "auto correct and suggestions as typing options"; their own tile, the user's pick):
+        // our keyboard's suggestion strip and autocorrect
+        GeneralTiles.TYPING -> listOf(
+            BandLine(GeneralTiles.SUGGEST, "Suggestions", listOf("On", "Off"), if (Settings.typingSuggestions) 0 else 1),
+            BandLine(GeneralTiles.AUTOCORRECT, "Autocorrect", listOf("On", "Off"), if (Settings.autocorrect) 0 else 1))
         else -> emptyList()
     }
 
@@ -372,6 +402,12 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                     out += Control(r, b, { Settings.windowsId = WindowsId.VALUES[k] }) }
                 GeneralTiles.Row.BROWSER_LOGIN -> segs(room, BrowserLogin.SEGMENTS).forEachIndexed { k, b ->
                     out += Control(r, b, { Settings.browserLogin = k == 1 }) }
+                GeneralTiles.Row.GRAPHICS_DRIVER -> GraphicsDriver.offered().let { list ->
+                    segs(room, list.map { GraphicsDriver.words(it) }).forEachIndexed { k, b ->
+                        out += Control(r, b, {
+                            Settings.graphicsDriver = list[k]
+                            DiagLog.event("app", "Graphics driver set ${list[k].id} (from the next Play)")
+                        }) } }
                 GeneralTiles.Row.WINDOWS_RESTART -> out += Control(r, GeneralTiles.button(room).rect(), { host.onRestart() })
                 GeneralTiles.Row.REPORT -> out += Control(r, GeneralTiles.button(room).rect(), { reportPress() })
                 GeneralTiles.Row.RELOAD -> out += Control(r, GeneralTiles.button(room).rect(), { reloadPress() }, reload = true)
@@ -487,6 +523,14 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                 Settings.voiceTyping = Voice.Mode.values()[k]
                 DiagLog.event("voice", "Voice typing set ${Settings.voiceTyping.key}")
             }
+            line.key == GeneralTiles.SUGGEST -> {
+                Settings.typingSuggestions = k == 0
+                DiagLog.event("app", "Suggestions set ${if (k == 0) "on" else "off"}")
+            }
+            line.key == GeneralTiles.AUTOCORRECT -> {
+                Settings.autocorrect = k == 0
+                DiagLog.event("app", "Autocorrect set ${if (k == 0) "on" else "off"}")
+            }
             line.key == GeneralTiles.VOICE_LANG -> {
                 Settings.voiceLanguage = VoiceLanguage.step(Settings.voiceLanguage, if (k == 0) -1 else 1)
                 DiagLog.event("voice", "Voice language set ${Settings.voiceLanguage}")
@@ -594,7 +638,7 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             more || BottomPictures.themeHomeReady(well.width().toInt(), well.height().toInt())
         }
         if (again) postInvalidateOnAnimation()
-        else if (GeneralPictures.themeWaiting && !PreviewStage.ready && isShown) postInvalidateDelayed(1000L)
+        else if (GeneralPictures.themeWaiting && !PreviewStage.ready && isShown) redrawIn(1000L)
     }
 
     private fun drawControl(c: Canvas, r: GeneralTiles.Row, box: GameUiTiles.Box, room: GameUiTiles.Box, cs: List<RectF>) {
@@ -604,6 +648,10 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             GeneralTiles.Row.WINDOWS_ID -> seg(c, cs, WindowsId.SEGMENTS, WindowsId.VALUES.indexOf(Settings.windowsId))
             GeneralTiles.Row.LOGIN -> UiKit.button(c, cs[0], if (host.loginSaved()) "Change" else "Save", UiKit.Button.UP)
             GeneralTiles.Row.BROWSER_LOGIN -> seg(c, cs, BrowserLogin.SEGMENTS, if (Settings.browserLogin) 1 else 0)
+            GeneralTiles.Row.GRAPHICS_DRIVER -> GraphicsDriver.offered().let { list ->
+                seg(c, cs, list.map { GraphicsDriver.words(it) }, GraphicsDriver.segment(Settings.graphicsDriver, list))
+                // the generic Adreno 7xx profile (the owner, 2026-12-01): the test driver is an experiment there, said beside the row
+                GraphicsDriver.warning()?.let { valueWord(c, it, cs[0].left - 20f, box.cy) } }
             GeneralTiles.Row.WINDOWS_RESTART -> UiKit.button(c, cs[0], "Restart", UiKit.Button.UP)
             GeneralTiles.Row.REPORT -> {
                 val rec = DiagLog.recording()
@@ -611,13 +659,13 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                 // the time left while recording as the value word (a saved report's time and issue number are in its note, the label)
                 val value = if (ReportFlow.pending == null && rec) (DiagLog.recordLeftMs() / 1000).let { "%d:%02d".format(it / 60, it % 60) } else null
                 value?.let { valueWord(c, it, cs[0].left - 20f, box.cy) }
-                if (rec) postInvalidateDelayed(1000)
+                if (rec) redrawIn(1000)
             }
             GeneralTiles.Row.RELOAD -> {
                 val now = SystemClock.elapsedRealtime()
                 val armed = reloadArmedAt != 0L && now - reloadArmedAt < ARM_MS
                 val sent = reloadSentAt != 0L && now - reloadSentAt < 2500L
-                if (sent) { postInvalidateDelayed(300); valueWord(c, "Sent", cs[0].left - 20f, box.cy) }
+                if (sent) { redrawIn(300); valueWord(c, "Sent", cs[0].left - 20f, box.cy) }
                 UiKit.button(c, cs[0], if (armed) "Tap again" else "Reload", if (armed) UiKit.Button.DOWN else UiKit.Button.UP)
             }
             GeneralTiles.Row.STATUS -> {
@@ -676,17 +724,20 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
     }
 
     /** what the picture shows: the choice now */
-    private fun look(id: String): GeneralPictures.Look = GeneralPictures.Look(swap = Settings.swapScreens, voice = Settings.voiceTyping)
+    private fun look(id: String): GeneralPictures.Look = GeneralPictures.Look(swap = Settings.swapScreens, voice = Settings.voiceTyping,
+        suggestions = Settings.typingSuggestions, autocorrect = Settings.autocorrect)
 
     private fun valueOf(id: String): String = when (id) {
         GeneralTiles.THEME -> Theme.cur.name
         GeneralTiles.SWAP -> if (Settings.swapScreens) "On" else "Off"
         GeneralTiles.VOICE -> Settings.voiceTyping.label
+        GeneralTiles.TYPING -> GeneralTiles.typingWord(Settings.typingSuggestions, Settings.autocorrect)
         else -> ""
     }
 
     /** Off is dimmed (Voice typing Off); Swap screens Off is the Thor's own arrangement, not "off": never dimmed */
-    private fun dimmed(id: String): Boolean = id == GeneralTiles.VOICE && Settings.voiceTyping == Voice.Mode.OFF
+    private fun dimmed(id: String): Boolean = (id == GeneralTiles.VOICE && Settings.voiceTyping == Voice.Mode.OFF) ||
+        (id == GeneralTiles.TYPING && !Settings.typingSuggestions && !Settings.autocorrect)
 
     /** the choice's sign on the well's corner: Swap screens On = the two screens; the rest none */
     private fun badge(id: String): GameUiTiles.Badge? = if (id == GeneralTiles.SWAP && Settings.swapScreens) GameUiTiles.Badge.DYNAMIC else null
@@ -788,6 +839,7 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
         const val SLOP = 24f
         const val ARM_MS = 3000L
         const val SEG_TEXT = 24f
-        val GAME_ACCOUNT = listOf("Ask each time", "Remembered")
+        // Keep the existing account choice and stored preference. The retained helper does not skip the list.
+        val GAME_ACCOUNT = listOf("Ask each time", GeneralTiles.REMEMBERED)
     }
 }

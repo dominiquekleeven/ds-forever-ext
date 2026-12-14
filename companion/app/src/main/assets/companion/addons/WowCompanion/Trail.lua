@@ -211,7 +211,7 @@ end
 -- "we need to make a way to basically edit the UI locations on the top screen from our UI menu"): the bar's place and size are the layout's (TapPad pad22 WC.lay.get("compass"): its top-centre at (dx, 4 + dy)
 -- 1080-line pixels from the screen's top-centre, scale s % of the frame: C.place); C.lay is the piece Hub's editor gathers. The target
 -- bar follows it until the target bar is moved itself (Hub uf23).
-WC.compass = { V = "cp44" }
+WC.compass = { V = "cp47" }
 do
     local C = WC.compass
     local PI = math.pi
@@ -418,6 +418,17 @@ do
         if psHold and psLoc then
             psW = C.world(PS.m, PS.x, PS.y)
             if psW then t.quest, C.qsrc, C.qid = psW, "polestar", num(PS.q) end  -- (an accept / go-to step: no quest, C.qid nil)
+        end
+        -- cp45 / cpin1 (Map.lua WC.cpin; the user, 2026-11-30: "Yes, add it"): DS Forever's custom pin, while the app says it is the
+        -- focus, is the compass's objective - its arrow and distance - over Polestar's goal and the focused quest (the player's own pick
+        -- of the moment; t.stq keeps the game's super-tracked spot for the engine reads). No quest: C.qid nil, as a Polestar go-to step
+        local CP = WC.cpin
+        if type(CP) == "table" and type(CP.get) == "function" then
+            local okP, pm, ppx, ppy = pcall(CP.get)
+            if okP and num(pm) and num(ppx) and num(ppy) then
+                local pw = C.world(pm, ppx, ppy)
+                if pw then t.quest, C.qsrc, C.qid = pw, "dspin", nil end
+            end
         end
         -- cp38 (the user, 2026-11-11: "Okay now I actually do have a polestar objective that is not in my bag and not telling me where to
         -- go"; the device's missing goal was not reproduced off-device): what the Polestar goal stood on, for the diag's psd -
@@ -1723,7 +1734,13 @@ do
     function C.pathTarget(me)
         local PN, PA = WC.pnav, C.PA
         local now = (type(GetTime) == "function" and GetTime()) or 0
-        if type(PN) ~= "table" or not (PN.active or C.psHold) or type(PN.legs) ~= "table" or not num(PN.legsAt) or now - PN.legsAt > PA.STALE_S then
+        -- cp47 (Map.lua cd1): also while a ghost with Polestar holding its corpse run (the red way back, whoever set it)
+        local gh = false
+        if type(PN) == "table" and type(PN.ghostHeld) == "function" then
+            local okH, h = pcall(PN.ghostHeld)
+            gh = okH and h == true
+        end
+        if type(PN) ~= "table" or not (PN.active or C.psHold or gh) or type(PN.legs) ~= "table" or not num(PN.legsAt) or now - PN.legsAt > PA.STALE_S then
             PA.st, C.paWhy = {}, "off"
             return nil
         end
@@ -1792,12 +1809,31 @@ do
         C.pa = o
         return o
     end
+    -- cp46 THE WAY BACK TO THE BODY (r1557; the user, 2026-12-02: "I want the path back to my body to show with the polestar pathing
+    -- except with red arrows instead of blue"): while the player is a ghost the app's GO is the corpse (MapView polestarGoal: Map.lua's
+    -- ghost, UnitIsGhost),
+    -- so the route read back is the corpse run's - the path marker's chevrons, the side arrow and the distance turn RED (C.PA.RED, the
+    -- app's CorpsePath.ARROW_RED); the gold dots stay. Back to the light blue once alive. Read only (UnitIsGhost, as Map.lua reads
+    -- it); nothing of the game's written.
+    C.PA.RED = { 1, 60 / 255, 45 / 255 }
+    function C.paRgb(red) return red and C.PA.RED or C.PA.RGB end
+    function C.paTint(o, red)
+        red = red and true or false
+        if o.red == red then return end
+        o.red = red
+        local R = C.paRgb(red)
+        for i = 1, #o.ln do o.ln[i]:SetColorTexture(R[1], R[2], R[3], 1) end
+        o.d:SetTextColor(R[1], R[2], R[3], 1)
+        o.a:SetVertexColor(R[1], R[2], R[3])
+    end
     function C.paVis(o, on)                                          -- (no new locals: show / hide come later)
         if on then if not o:IsShown() then o:Show() end elseif o:IsShown() then o:Hide() end
     end
     function C.paDraw(m, w)
         local f, u, S, PA = C.frame, C.u, C.SPEC, C.PA
         local o = C.paBuild()
+        local okG, ghost = pcall(UnitIsGhost, "player")
+        C.paTint(o, okG and ghost == true)                                 -- cp46: red on the way back to the body
         local cx, cy = m.x, -S.line
         local now = (type(GetTime) == "function" and GetTime()) or 0
         -- the drift's clock steps at most every TICK (a clock that went back: re-started)
@@ -2640,15 +2676,28 @@ do
     end
 
     -- ---------------------------------------------------------------- the record
-    local function hashOf(rec)
-        local parts = { tostring(rec.comb), tostring(rec.me and rec.me.lv), tostring(rec.me and rec.me.map) }
+    -- fb10 (fix/addon-frame-budget): the same values as the old string hash (combat, level, map; each mob's fields; the pulls),
+    -- compared one by one against a flat copy of the last record's (no strings built every scan). True = the same as last time.
+    local HV, HF = { n = 0, i = 0, same = true }, { "n", "ct", "lv", "c", "r", "cb", "om", "a", "b", "rk", "qi", "dd", "td", "sx",
+                                                   "cl", "br", "mk" }
+    local function hv(v)
+        local i = HV.i + 1
+        HV.i = i
+        if HV.same and (i > HV.n or HV[i] ~= v) then HV.same = false end
+        HV[i] = v
+    end
+    local function sameAsLast(rec)
+        HV.i, HV.same = 0, true
+        hv(rec.comb); hv(rec.me and rec.me.lv); hv(rec.me and rec.me.map)
         for _, m in ipairs(rec.m) do
-            parts[#parts + 1] = table.concat({ m.s, tostring(m.n), tostring(m.ct), tostring(m.lv), tostring(m.c), tostring(m.r),
-                tostring(m.cb), tostring(m.om), tostring(m.a), tostring(m.b), tostring(m.rk), tostring(m.qi), tostring(m.dd),
-                tostring(m.td), tostring(m.sx), tostring(m.cl), tostring(m.br), tostring(m.mk) }, ",")
+            hv("m"); hv(m.s)
+            for _, k in ipairs(HF) do hv(m[k]) end
         end
-        for _, p in ipairs(rec.pl or {}) do parts[#parts + 1] = "pl" .. p.s .. "," .. p.t end
-        return table.concat(parts, ";")
+        if rec.pl then for _, p in ipairs(rec.pl) do hv("pl"); hv(p.s); hv(p.t) end end
+        local same = HV.same and HV.i == HV.n
+        for j = HV.i + 1, HV.n do HV[j] = nil end
+        HV.n = HV.i
+        return same
     end
 
     function A.scan()
@@ -2687,9 +2736,9 @@ do
             if f then rec.me.f = math.floor(f * 1000 + 0.5) / 1000 end
         end
         if #A.pulls > 0 then rec.pl = A.pulls; A.pulls = {} end
-        local h = hashOf(rec)
-        if h ~= A.hash or not A.fullAt or t - A.fullAt >= A.FULL_S then
-            A.hash, A.fullAt = h, t
+        local same = sameAsLast(rec)
+        if not same or not A.hash or not A.fullAt or t - A.fullAt >= A.FULL_S then
+            A.hash, A.fullAt = true, t
             A.q = A.q + 1
             rec.q = A.q
             A.pending, A.pendingFull = rec, true
@@ -3906,11 +3955,37 @@ do
     end
 end
 
-WC.prd = { V = "prd21", PET_FADE_S = 0.2, PET_SIDE_GAP = 12, PARTY_GAP = 8, AURA_UP = 22, LIFT_MARGIN = 8, lift = 0, petSide = "under", auraUp = false, partyRoomPx = 0, PICK_S = 0.1, PICK_PAD = 4, PICK_PX = 2, PICK_GOLD = { 1, 0.82, 0 }, PET_W = 0.6, PET_HH = 8, PET_PH = 4, PET_BAR_GAP = 1, PET_GAP = 17, PET_ICON = 36, PET_IGAP = 10, PET_HAPPY = 20,
-           PET_DEAD_RGB = { 0.5, 0.5, 0.5 }, PET_HAPPY_TEX = "Interface\\PetPaperDollFrame\\UI-PetHappiness",
-           PET_HAPPY_U = { { 0.375, 0.5625 }, { 0.1875, 0.375 }, { 0, 0.1875 } }, PET_HAPPY_V = 0.359375, petDrop = 0, CPH = 5, CP_GAP = 4, TRAVEL = 14, OUT_S = 0.45, vis = 0, dy = 0, ENERGY_S = 10, RAGE_S = 30, SEL_S = 4, W_DEF = 280, W_MIN = 180, W_MAX = 400, W_STEP = 20,
+-- prd25 EDIT HOME'S TOP-SCREEN PREVIEW (the user on test 1530, 2026-11-25: "When choosing the top screen options in combat it should
+-- also display the top screen ui so that its easy to visualize. Likewise the party mode should show a full party"): while PadMap m198's
+-- preview stands (out of combat only: P.pvNow is nil in the lockdown or with the player in combat), the HUD is held up as for the layout
+-- editor (why "preview"), and Party mode's preview lays it as Party mode does (P.partyModeOn: the lift for Hub hub79's four placeholder
+-- rows, the pet strip and aura row moved, ActionBar nbar23's centring); the In combat tab's preview lays it as Party mode off. Our own
+-- frames only, as ever.
+-- prd24 THE 1523 TEST BUILD MERGE: feat/extras-polish's prd22 (the pet's happiness left the HUD) and feat/fight-castbar's prd22 +
+-- prd23 (Party mode centred on the top screen; centre the rows) took the same numbers from prd21; all kept, their notes as each
+-- wrote them below; nothing else changed.
+-- prd22 THE PET'S HAPPINESS LEFT THE HUD (feat/extras-polish; the user, 2026-11-23: "we should add pet happiness to this and remove it
+-- from the top screen HUD"): the pet strip keeps its portrait, its health and its power (prd12's unit, centred as before); the happiness
+-- face (prd11 / prd12 / prd13: PET_HAPPY past the unit's right rim, P.petHappyOn in the centring width) is gone, with its read. The app's
+-- Home shows it now, in the clock extras row (Spells' Radial r28 sends GetPetHappiness in the itemcd document).
+-- prd22 PARTY MODE CENTRED ON THE TOP SCREEN (the user, 2026-11-23, in a Party-mode Top-screen fight: "it sort of needs to shift the
+-- HUD to be centered and the controller bars still also need to shift around them to make space for the shifted party frames"): while
+-- ActionBar nbar14 says so (WC.nbar.centreDx: Party mode's Top-screen fight, the Wings up) the HUD block - the bars, the pet strip, the
+-- aura row, and Hub's party rows and Select tab hanging under it (P.partyGeo carries the shift, as the on-screen lift) - stands with
+-- its centre on the screen's: P.cx (1080-line px, + = right) is added in P.place and P.lay.block (the shift APPLIED) and in
+-- P.partyGeo (the shift WANTED, so Hub fades its rows to it at the same moment). It moves the way the lift does - faded out
+-- (PET_FADE_S), moved while unseen, faded in (P.petMoveStep) - and back to 0 when the fight ends, B hands the controls back or Party
+-- mode goes off. COMBAT SAFETY: P.f, its pet strip and its aura host are OUR plain frames (CreateFrame "Frame" / "StatusBar", no
+-- secure template; the game's AuraContainer inside the host is filled by the game and never anchors a protected frame to ours), so a
+-- SetPoint on them is legal in a fight - the lift has done it since prd15. P.cxFor checks anyway: in the lockdown, if any of them
+-- reports IsProtected, the shift waits (the one applied is kept) until the fight ends; nothing else changes.
+-- prd23 (the user's pick 11-23, "Centre the rows"): with our HUD bars off (P.wanted false: P.tick returns before it reads Party mode,
+-- so P.partyOn kept its last word) P.cxFor reads Party mode live (P.partyModeOn), so P.partyGeo still carries ActionBar nbar15's
+-- shift and Hub's rows and Select tab fade to the centre alone; none of Trail's frames move (P.cx is left as it is).
+WC.prd = { V = "prd27", cx = 0, PET_FADE_S = 0.2, PET_SIDE_GAP = 12, PARTY_GAP = 8, AURA_UP = 22, LIFT_MARGIN = 8, lift = 0, petSide = "under", auraUp = false, partyRoomPx = 0, PICK_S = 0.1, PICK_PAD = 4, PICK_PX = 2, PICK_GOLD = { 1, 0.82, 0 }, PET_W = 0.6, PET_HH = 8, PET_PH = 4, PET_BAR_GAP = 1, PET_GAP = 17, PET_ICON = 36, PET_IGAP = 10,
+           PET_DEAD_RGB = { 0.5, 0.5, 0.5 }, petDrop = 0, CPH = 5, CP_GAP = 4, TRAVEL = 14, OUT_S = 0.45, vis = 0, dy = 0, ENERGY_S = 10, RAGE_S = 30, SEL_S = 4, W_DEF = 280, W_MIN = 180, W_MAX = 400, W_STEP = 20,
            S_DEF = 100, S_MIN = 70, S_MAX = 160, S_STEP = 10, sel = "y", FILL_ATLAS = { "UI-HUD-CoolDownManager-Bar-c60", "UI-HUD-CoolDownManager-Bar" }, HEALTH_RGB = { 0.12, 0.86, 0.12 }, LAG_S = 0.3, HEAL_RGB = { 0.47, 1, 0.47, 0.55 }, LAG_RGB = { 1, 0.86, 0.76 }, Y_DEF = -350, Y_MIN = -470, Y_MAX = -170, STEP = 10, W = 280, HH = 15, PH = 9, BAR_GAP = 8, ICON = 26, IGAP = 4,
-           ROW_GAP = 20, BG_W = 132, BG_H = 19, Y_SHIFT = -50, BG = { "UI-HUD-CoolDownManager-Bar-BG-c60", "UI-HUD-CoolDownManager-Bar-BG" }, REST = 0.92, BUFF_MAX = 6, DEBUFF_MAX = 4, BUFF_DUR = 300, HOLD_S = 2, FADE_S = 1.5, IN_S = 0.25, FULL = 0.99, POLL_S = 0.1, AURA_S = 0.5,
+           ROW_GAP = 20, BG_W = 132, BG_H = 19, Y_SHIFT = -50, BG = { "UI-HUD-CoolDownManager-Bar-BG-c60", "UI-HUD-CoolDownManager-Bar-BG" }, REST = 0.92, BUFF_MAX = 6, MINE_MAX = 5, OTHER_MAX = 5, DEBUFF_MAX = 4, BUFF_DUR = 300, HOLD_S = 2, FADE_S = 1.5, IN_S = 0.25, FULL = 0.99, POLL_S = 0.1, AURA_S = 0.5,
            alpha = 0, shown = false, why = "off" }
 -- (the names Hub's hub15 row reads: y, on, min, max, step, def, nudge; hub16 adds w / s and their ranges, sel and select)
 WC.prd.min, WC.prd.max, WC.prd.step, WC.prd.def = WC.prd.Y_MIN, WC.prd.Y_MAX, WC.prd.STEP, WC.prd.Y_DEF
@@ -4311,9 +4386,12 @@ do
         for _, b in ipairs({ P.heal, P.shield }) do if b then b:SetWidth(u(P.W)) end end
         if P.lag then P.lag:SetAllPoints(P.hp) end
         -- prd20: the container's line follows the bar's width (its host too); a refusal stays at the old width
+        -- prd26: the buffs' and the debuffs' lines split it (P.boxLines); the debuffs' host lies over the buffs' (it follows)
         if P.box then
+            local bl, dl = P.boxLines(P.W)
             pcall(function() P.box.host:SetWidth(u(P.W)) end)
-            pcall(P.box.c.SetFlowLayoutMaximumLineSize, P.box.c, u(P.W))
+            pcall(P.box.c.SetFlowLayoutMaximumLineSize, P.box.c, u(P.dbox and bl or P.W))
+            if P.dbox then pcall(P.dbox.c.SetFlowLayoutMaximumLineSize, P.dbox.c, u(dl)) end
         end
         P.cache = nil
     end
@@ -4321,7 +4399,40 @@ do
         if not P.f then return end
         P.f:ClearAllPoints()
         local y = P.y or P.loadY()
-        P.f:SetPoint("TOP", UIParent, "CENTER", u(num(P.x) or 0), u(y + (P.dy or 0) + (num(P.lift) or 0)))   -- prd15: the guard's lift
+        -- prd22: Party mode's centring shift applied (1080-line px; P.x is in the bars' own scaled px)
+        local x = (num(P.x) or 0) + (num(P.cx) or 0) / (((num(P.sc) or P.S_DEF) / 100))
+        P.f:SetPoint("TOP", UIParent, "CENTER", u(x), u(y + (P.dy or 0) + (num(P.lift) or 0)))   -- prd15: the guard's lift
+    end
+    -- prd22 THE CENTRING SHIFT WANTED (1080-line px): ActionBar nbar14's NB.centreDx while Party mode is on (plain number only), 0
+    -- otherwise; in the lockdown with one of the HUD's frames protected (never expected: all are ours) the shift applied is kept
+    function P.cxFor()
+        local want = 0
+        -- prd23: our HUD bars off (P.on false: P.tick never read Party mode) - read it live, for Hub's rows
+        local party = P.partyOn == true
+        if P.on ~= true then party = P.partyModeOn() == true end
+        if party then
+            local nb = rawget(WC, "nbar")
+            local fn = type(nb) == "table" and rawget(nb, "centreDx") or nil
+            if type(fn) == "function" then
+                local ok, v = pcall(fn)
+                want = (ok and num(v)) or 0
+            end
+        end
+        if math.abs(want - (num(P.cx) or 0)) > 0.5 and P.protectedNow() then return num(P.cx) or 0 end
+        return want
+    end
+    -- prd22: one of the HUD's frames would refuse a move now (the lockdown, IsProtected true); false out of combat
+    function P.protectedNow()
+        local okC, c = pcall(InCombatLockdown)
+        if not (okC and c == true) then return false end
+        local box = P.box
+        for _, f in ipairs({ P.f or false, P.petL or false, (type(box) == "table" and box.host) or false }) do
+            if f and type(f.IsProtected) == "function" then
+                local ok, p = pcall(f.IsProtected, f)
+                if ok and p == true then return true end
+            end
+        end
+        return false
     end
     -- prd18 THE HUD AS A LAYOUT PIECE (Hub's editor gathers it): its anchor is the bars' top-centre, 1080-line pixels from the top-left
     P.lay = {
@@ -4349,7 +4460,7 @@ do
     P.lay.block = function(e)
         local sc = ((e and num(e.s)) or num(P.sc) or P.S_DEF) / 100
         local bx, by = P.lay.base()
-        local ax = bx + ((e and num(e.dx)) or 0)
+        local ax = bx + ((e and num(e.dx)) or 0) + (num(P.cx) or 0)     -- prd22: Party mode's centring shift applied
         local ay = by + ((e and num(e.dy)) or 0) - (num(P.lift) or 0) * sc
         local w = num(P.W) or num(P.wd) or P.W_DEF
         local base = P.HH + P.BAR_GAP + P.PH
@@ -4717,23 +4828,62 @@ do
         return math.max(0, math.ceil(left)) .. " s"
     end
     P.DEBUFF_ATLAS = { Magic = "magic", Curse = "curse", Disease = "disease", Poison = "poison", Bleed = "bleed", none = "default" }
-    -- prd20 (#558 / #476): the row is ONE aura container on "player" (WC.abox): the buffs (HELPFUL lasting BUFF_DUR or less, at most
-    -- BUFF_MAX), then the debuffs (HARMFUL with a duration, at most DEBUFF_MAX, the game's dispel-type border), flowing from the bar's
-    -- left edge and wrapping at its width; the seconds under each icon (the game's text binding), the swipe, the stacks, the pandemic
-    -- glow. Built with the bars (P.build); nil on a client without the container (the old row then, as before)
+    -- prd20 (#558 / #476): the row is aura containers on "player" (WC.abox): the buffs (HELPFUL lasting BUFF_DUR or less, at most
+    -- BUFF_MAX) and the debuffs (HARMFUL with a duration, at most DEBUFF_MAX, the game's dispel-type border); the seconds under each
+    -- icon (the game's text binding), the swipe, the stacks, the pandemic glow. Built with the bars (P.build); nil on a client without
+    -- the container (the old row then, as before)
+    -- prd27 (the user on 1.0.49: "more than half the time my rapid fire is not appearing in the buffs"): prd20's buffs were ONE group of
+    -- at most BUFF_MAX (6) HELPFUL auras of BUFF_DUR or less from anyone, in the game's Default order: in a group the paladin's blessings
+    -- (5 min), a shout, HoTs and procs filled those six before a 15 s self-buff cast mid-fight, so Rapid Fire was cut more often than not.
+    -- Now two groups (the game's own filter strings, "!" negating, so no aura is in both): "mine" = HELPFUL|PLAYER, at most MINE_MAX,
+    -- first; "buffs" = HELPFUL|!PLAYER, at most OTHER_MAX, after it. 5 + 5 = the buffs' two lines (156 px a line at W 280: 5 icons).
+    -- Still the game's container: in a fight it fills the buttons itself, nothing is read here.
+    -- prd26 (the 1.0.38 report: "buffs and debuffs appear on the same side of the resource bar"): prd20's ONE container flowed both
+    -- groups from the left; the debuffs are their own container again ("hdeb", P.dbox), from the bar's RIGHT edge growing left, as the
+    -- old row put them. Nothing can count the auras in a fight (secret), so the two sides split the bar's width once, out of combat:
+    -- the debuffs' line holds DEBUFF_MAX (at most half the bar), the buffs' line the rest less the gap - they wrap downward on their
+    -- own side and never meet. The debuffs' host is a CHILD of the buffs' host laid over it (SetAllPoints), so every show / hide /
+    -- fade / move of P.box.host carries both; only Party mode's flow and the width are set on each
+    function P.boxLines(w)
+        local gap = P.IGAP * 2
+        local d = math.min(P.DEBUFF_MAX * (P.ICON + P.IGAP) - P.IGAP, math.floor((w - gap) / 2))
+        return w - d - gap, d
+    end
     function P.boxMake(parent)
         if type(WC.abox) ~= "table" then return nil end
         local step = u(P.IGAP)
-        return WC.abox.make({
+        local look = { size = u(P.ICON), font = u(13), mask = true, timer = "text", bd = u(4), harmful = true }
+        local bl, dl = P.boxLines(P.W)
+        local box = WC.abox.make({
             key = "hud", parent = parent, unit = "player", w = u(P.W), h = u(2 * (P.ICON + 18)), anchor = "TOPLEFT", grow = "Right",
-            line = u(P.W), look = { size = u(P.ICON), font = u(13), mask = true, timer = "text", bd = u(4), harmful = true },
+            line = u(bl), look = look,
             groups = {
-                { key = "buffs", filter = "HELPFUL", max = P.BUFF_MAX, cand = { maxDuration = P.BUFF_DUR },
+                -- prd27: YOUR OWN short buffs first, in their own slots (Rapid Fire, procs, trinkets), then everyone else's
+                { key = "mine", filter = "HELPFUL|PLAYER", max = P.MINE_MAX, cand = { maxDuration = P.BUFF_DUR },
                   layout = { elementSpacing = step, lineSpacing = u(18) } },
-                { key = "debuffs", filter = "HARMFUL", max = P.DEBUFF_MAX, cand = { maxDuration = math.huge },
-                  layout = { elementSpacing = step, lineSpacing = u(18), groupSpacing = u(P.IGAP * 2) } },
+                { key = "buffs", filter = "HELPFUL|!PLAYER", max = P.OTHER_MAX, cand = { maxDuration = P.BUFF_DUR },
+                  layout = { elementSpacing = step, lineSpacing = u(18), groupSpacing = step } },
             },
         })
+        P.dbox = nil
+        if not box then return nil end
+        local dg = { key = "debuffs", filter = "HARMFUL", max = P.DEBUFF_MAX, cand = { maxDuration = math.huge },
+                     layout = { elementSpacing = step, lineSpacing = u(18) } }
+        local db = WC.abox.make({
+            key = "hdeb", parent = box.host, unit = "player", w = u(P.W), h = u(2 * (P.ICON + 18)), anchor = "TOPRIGHT", grow = "Left",
+            line = u(dl), look = look, groups = { dg },
+        })
+        if db then
+            pcall(function() db.host:ClearAllPoints(); db.host:SetAllPoints(box.host) end)
+            P.dbox = db
+        else
+            -- (a refused second container: the debuffs after the buffs in the one container, prd20's way, at the bar's width)
+            pcall(box.c.AddAuraGroup, box.c, dg.key, dg.filter, { maxFrameCount = dg.max, sortMethod = WC.abox.sort("Default"),
+                sortDirection = WC.abox.dirNormal(), candidateFilters = dg.cand,
+                layout = { elementSpacing = step, lineSpacing = u(18), groupSpacing = u(P.IGAP * 2) }, initializeFrame = WC.abox.initFor(look) })
+            pcall(box.c.SetFlowLayoutMaximumLineSize, box.c, u(P.W))
+        end
+        return box
     end
     -- prd20: the container's place (our host frame: allowed in a fight) under the bars, or in Party mode above them (prd15: growing up)
     function P.boxDraw(show)
@@ -4751,9 +4901,11 @@ do
             if P.auraUp then
                 h:SetPoint("BOTTOMLEFT", P.f, "TOPLEFT", 0, y)
                 WC.abox.layout(box, "BOTTOMLEFT", "Right", "Up")
+                if P.dbox then WC.abox.layout(P.dbox, "BOTTOMRIGHT", "Left", "Up") end       -- prd26: the debuffs on the right
             else
                 h:SetPoint("TOPLEFT", P.f, "TOPLEFT", 0, y)
                 WC.abox.layout(box, "TOPLEFT", "Right", "Down")
+                if P.dbox then WC.abox.layout(P.dbox, "TOPRIGHT", "Left", "Down") end
             end
         end
         WC.abox.show(box, show == true)
@@ -4879,16 +5031,16 @@ do
         local mid = math.max(P.PET_ICON / 2, 3 * k + unit / 2)
         local g = { k = k, unit = unit, unitTop = mid - unit / 2, iconTop = mid - P.PET_ICON / 2 }
         g.row = math.max(g.iconTop + P.PET_ICON, g.unitTop + unit + 8 * k)
-        -- prd13 (review, 2026-11-11): the happiness face (2 + PET_HAPPY past the right rim) counted while it can show; the bars narrowed
-        -- when the whole group would not fit (W_MIN = 180), so the face stays inside the HUD frame
-        local fixed = P.PET_ICON + P.PET_IGAP + 7 * k + (P.petHappyOn and (2 + P.PET_HAPPY) or 0)
+        -- prd13 (review, 2026-11-11): the bars narrowed when the whole group would not fit (W_MIN = 180); prd22: no happiness face
+        -- past the right rim any more (Home shows it), so the portrait + the unit alone are centred
+        local fixed = P.PET_ICON + P.PET_IGAP + 7 * k
         g.barW = math.max(0, math.min(P.W * P.PET_W, P.W - fixed))
         g.x0 = math.max(0, (P.W - (fixed + g.barW)) / 2)
         if P.petSide == "beside" then g.x0 = 0 end                   -- prd15: beside the HP bar, from its own left
         return g
     end
     function P.petRow() return P.petGeo().row end
-    -- built with the bars, hidden until a pet is out: the round portrait, the green health, the power (one frame), the happiness face
+    -- built with the bars, hidden until a pet is out: the round portrait, the green health, the power (one frame); prd22: no happiness face
     function P.petBuild()
         if P.petL or not P.f then return P.petL end
         local L = CreateFrame("Frame", nil, P.f)                    -- beside P.g, never under it (the player's curve would hide it)
@@ -4932,13 +5084,7 @@ do
         -- prd13: the shade over the pet's HEALTH as the player's over theirs (45 % of the health bar, not of the whole unit)
         o.frame = P.frameFor(o.unit, L, o.lip, o.k, u(P.PET_HH) * 0.45)
         pcall(function() o.lip:SetFrameLevel(o.hp:GetFrameLevel() + 20) end)
-        -- a hunter's pet's happiness: the game's own faces (PetFrame's texture), PET_HAPPY big, past the unit's right rim (7 texels),
-        -- level with the bars (prd12: never over the portrait)
-        o.happy = o.lip:CreateTexture(nil, "OVERLAY", nil, 3)
-        o.happy:SetTexture(P.PET_HAPPY_TEX)
-        o.happy:SetSize(u(P.PET_HAPPY), u(P.PET_HAPPY))
-        o.happy:SetPoint("LEFT", o.unit, "RIGHT", 7 * o.k + u(2), 0)
-        o.happy:Hide()
+        -- prd22: no happiness face here (Home's clock extras row shows it: Radial r28's itemcd `pet`)
         P.petLayout(0, true)
         return L
     end
@@ -5033,16 +5179,8 @@ do
         end
         pcall(function() o.pw:SetMinMaxValues(0, UnitPowerMax("pet", pt)) end)
         pcall(function() o.pw:SetValue(UnitPower("pet", pt)) end)
-        -- happiness: only a plain answer (1 unhappy, 2 content, 3 happy); a secret or none: no face
-        local okH, hv = pcall(function()
-            if type(C_PetInfo) == "table" and type(C_PetInfo.GetPetHappiness) == "function" then return C_PetInfo.GetPetHappiness() end
-            return GetPetHappiness()
-        end)
-        local h = okH and num(hv) or nil
-        local uv = h and P.PET_HAPPY_U[h]
-        if uv then o.happy:SetTexCoord(uv[1], uv[2], 0, P.PET_HAPPY_V); o.happy:Show() else o.happy:Hide() end
-        if (uv ~= nil) ~= (P.petHappyOn == true) then P.petHappyOn = uv ~= nil; P.petLayout(P.petDrop, true) end   -- prd13: re-centred
-        x.dead, x.ptok, x.happy, x.icon = dead or nil, tok, uv and h or nil, o.icon ~= nil or nil
+        -- prd22: the happiness is no longer read here (Home shows it: Radial r28)
+        x.dead, x.ptok, x.icon = dead or nil, tok, o.icon ~= nil or nil
     end
     -- out of combat on the curve route: the strip's alpha the pet's own UnitHealthPercent through the same curve; its OWN bad flag (a
     -- refused pet call - no pet, a client without - never turns the player's curve off); otherwise plainly shown (it fades with the HUD)
@@ -5148,7 +5286,21 @@ do
     end
     -- ---------------------------------------------------------------- prd15: Party mode's [me][pet] row and Hub's grid under it
     -- Party mode on (PadMap's on, plainly true) outside a raid (raids: unchanged)
+    -- prd25: Edit Home's preview now (PadMap m198), nil in a fight
+    function P.pvNow()
+        local okL, l = pcall(InCombatLockdown)
+        if okL and l == true then return nil end
+        local okC, c = pcall(UnitAffectingCombat, "player")
+        if okC and c == true then return nil end
+        local pm = WC.padMap
+        local fn = type(pm) == "table" and pm.preview or nil
+        if type(fn) ~= "function" then return nil end
+        local ok, v = pcall(fn)
+        return (ok and type(v) == "table") and v or nil
+    end
     function P.partyModeOn()
+        local pv = P.pvNow()
+        if pv then return pv.party == true end                          -- prd25: the preview's own lay
         local p = type(WC.padMap) == "table" and WC.padMap.party or nil
         if type(p) ~= "table" or type(p.on) ~= "function" then return false end
         local okO, on = pcall(p.on)
@@ -5167,9 +5319,12 @@ do
         local cpx = (P.cp and P.cp:IsShown()) and (P.CP_GAP + P.CPH) or 0
         local w = num(P.W) or P.W_DEF
         y = y + P.liftFor(P.partyModeOn())                              -- (the guard's lift the block is going to: Hub fades its rows to it)
-        -- (h: the two bars' height, for the solo tab beside the [me][pet] row)
-        return { x = (u(num(P.x) or 0) - u(w) / 2) * s, top = u(y) * s, h = u(P.HH + P.BAR_GAP + P.PH) * s,        -- prd18: the HUD's x
-                 y = u(y - (P.HH + P.BAR_GAP + P.PH + cpx + P.PET_GAP + P.PARTY_GAP)) * s, s = s }
+        local cx = P.cxFor()
+        local x = (num(P.x) or 0) + cx / s                              -- prd22: the centring shift it is going to (Hub fades to it too)
+        -- (h: the two bars' height, for the solo tab beside the [me][pet] row; prd22 cx: that shift in 1080-line px - Hub keeps this table
+        -- as the rows' drawn place (PF.g), so ActionBar reads the shift the rows stand at, which can differ from P.cx mid-fade)
+        return { x = (u(x) - u(w) / 2) * s, top = u(y) * s, h = u(P.HH + P.BAR_GAP + P.PH) * s,        -- prd18: the HUD's x
+                 y = u(y - (P.HH + P.BAR_GAP + P.PH + cpx + P.PET_GAP + P.PARTY_GAP)) * s, s = s, cx = cx }
     end
     -- prd15 THE ON-SCREEN GUARD (the user, 2026-11-12: "KEEP IT ON SCREEN"): in Party mode, the lift (spec px, up) that keeps the block -
     -- the HUD's bars (the combo pips included), and Hub's rows under them (P.partyRoomPx, their rings in it) or the bars' lip while solo -
@@ -5224,13 +5379,18 @@ do
         local L = P.petL
         local lift = P.liftFor(on)
         local lifts = math.abs((num(P.lift) or 0) - lift) > 0.01
-        local moved = P.petSide ~= want or P.auraUp ~= on or lifts
-        if lifts then P.hudFade = true end                               -- (the bars themselves move: they fade too)
+        local cx = P.cxFor()                                             -- prd22: Party mode's centring shift
+        local shifts = math.abs((num(P.cx) or 0) - cx) > 0.5
+        local moved = P.petSide ~= want or P.auraUp ~= on or lifts or shifts
+        if lifts or shifts then P.hudFade = true end                     -- (the bars themselves move: they fade too)
         local function swap()
             P.petSide, P.auraUp = want, on
             if P.f then P.petLayout(P.dropFor(), true) end
             P.cache = nil                                                -- (the aura row drawn again at its new place)
-            if math.abs((num(P.lift) or 0) - lift) > 0.01 then P.lift = lift; P.place() end
+            local re = false
+            if math.abs((num(P.lift) or 0) - lift) > 0.01 then P.lift = lift; re = true end
+            if math.abs((num(P.cx) or 0) - cx) > 0.5 then P.cx = cx; re = true end
+            if re then P.place() end
         end
         local hudShown = P.hudFade and P.f ~= nil and P.f:IsShown() and (num(P.alpha) or 0) > 0
         if not ((L and L:IsShown()) or P.aurasShown() or hudShown) then
@@ -5357,7 +5517,8 @@ do
         local picked = P.partyWho ~= nil or P.partyOn == true
         -- prd18: while the layout editor is open the HUD is held up too (why "layout": the piece being moved is seen)
         local editing = type(WC.lay) == "table" and WC.lay.editing == true
-        picked = picked or editing
+        local preview = P.pvNow() ~= nil                                -- prd25: Edit Home's preview holds it too
+        picked = picked or editing or preview
         local fight = P.fight()
         local hurt, src = P.hurt()
         if fight then P.lastFight = t end
@@ -5387,14 +5548,14 @@ do
         -- the target: 1 while wanted; out of combat and full (or no signal), HOLD_S then a FADE_S fade
         local target = 1
         if not on then target = (t - P.offAt >= P.HOLD_S) and 0 or 1 end
-        if hurt == nil and not fight and not P.lastFight and not powerOff then target = 0 end   -- no signal and no fight yet: nothing to show
+        if hurt == nil and not fight and not P.lastFight and not powerOff and not preview then target = 0 end   -- no signal and no fight yet: nothing to show
         -- the eased fade-and-slide: P.vis linear in time, the alpha and the offset on one curve (continuous both ways)
         if target > P.vis then P.vis = math.min(target, P.vis + dt / P.IN_S) else P.vis = math.max(target, P.vis - dt / P.OUT_S) end
         local e = 1 - (1 - P.vis) ^ 2
         P.alpha = e
         local dy = -P.TRAVEL * (1 - e)
         if dy ~= P.dy then P.dy = dy; P.place() end
-        P.why = fight and "fight" or (editing and "layout") or (picked and "party") or (powerOff and "power") or (src == "curve" and "curve") or (hurt and "hurt") or (P.alpha > 0 and "fading") or "full"
+        P.why = fight and "fight" or (editing and "layout") or (preview and "preview") or (picked and "party") or (powerOff and "power") or (src == "curve" and "curve") or (hurt and "hurt") or (P.alpha > 0 and "fading") or "full"
         if P.alpha > 0 then
             if not P.f:IsShown() then P.f:Show() end
             P.f:SetAlpha(P.alpha * P.REST * ((P.hudFade and P.petFadeA) or 1))   -- prd15: the HUD fades too while its lift changes
@@ -5879,7 +6040,13 @@ end
 --   CVars READ only), a smoothstep to 1 at SHOW_HI (0.97). A plain multiply alone would still show a faint, smaller copy far out;
 --   the gate keeps it off until the plate is (nearly) fully in, as the user asked, and the multiply keeps it matched after.
 --   Plain reads only (no taint); a secret or missing value counts as 1 (as before). The plate is still never written or hooked.
-WC.rings = { V = "at10", SHOW_LO = 0.9, SHOW_HI = 0.97, BASE = 20, K_BELOW = 2.2, MIN = 5, MAX = 45, SKULL = 10, TAU = 0.4, VMAX = 10, FADE_S = 0.3, APPROACH = 10, NEAR = 5, HYST = 1,
+-- at11 (test build 1529, the user's pick 2026-11-24: "Lighter add-ons + log" = "... less per-frame Lua work"): the tint's tick ran at
+--   EVERY frame and made new tables (the seen set, the why list, the CVar pair) and a dozen closures (one per pcall'd read) per mob per
+--   frame - garbage the game's collector then pays for in the frame. Now its tables are kept and wiped, every read is a named function
+--   made once (pcall(fn, args): the same reads, the same protection), and it runs at most every TICK_S (0.03 s: ~30 times a second, the
+--   elapsed time summed so the smoothing and the fade keep their speed). The tint is anchored to its plate (the engine moves it every
+--   frame), so only the fade and a state change land up to one 30 Hz step later. tools/test_tint_alloc.py measures it.
+WC.rings = { V = "at11", TICK_S = 0.03, SHOW_LO = 0.9, SHOW_HI = 0.97, BASE = 20, K_BELOW = 2.2, MIN = 5, MAX = 45, SKULL = 10, TAU = 0.4, VMAX = 10, FADE_S = 0.3, APPROACH = 10, NEAR = 5, HYST = 1,
              ALPHA = 0.95, OUTSET = 6, PAD = 9, TOP_IN = 4, TEX_V = 53 / 64, list = {}, est = {}, react = {}, why = {}, n = 0,
              COL = { far = { 0.32, 0.86, 0.36 }, approach = { 1, 0.84, 0.24 }, near = { 1, 0.55, 0.12 }, inside = { 0.93, 0.16, 0.12 } },
              TEX = "Interface\\AddOns\\WowCompanion\\Media\\tint_glow" }
@@ -5916,14 +6083,15 @@ do
         return true
     end
     -- the state for a distance d and a radius r, with the last state's margin (a state changes only HYST yd past its line)
+    -- at11: made once (they were made at every call)
+    local function at(st) return st == "inside" and 0 or st == "near" and R.NEAR or st == "approach" and R.APPROACH or nil end
+    local ORDER = { inside = 1, near = 2, approach = 3, far = 4 }
     function R.state(d, r, last)
         local e = d - r
-        local function at(st) return st == "inside" and 0 or st == "near" and R.NEAR or st == "approach" and R.APPROACH or nil end
         local raw = (e <= 0 and "inside") or (e <= R.NEAR and "near") or (e <= R.APPROACH and "approach") or "far"
         if last and last ~= raw then
             -- leaving a closer state for a farther one needs HYST more; a closer state is taken at once
-            local order = { inside = 1, near = 2, approach = 3, far = 4 }
-            if order[raw] > order[last] and at(last) and e <= at(last) + R.HYST then return last end
+            if ORDER[raw] > ORDER[last] and at(last) and e <= at(last) + R.HYST then return last end
         end
         return raw
     end
@@ -5986,8 +6154,10 @@ do
     -- at10: the plate's part of the tint's alpha: its effective alpha (pa) x the gate (0 below SHOW_LO of its full, smoothstep to 1
     -- at SHOW_HI). Its full: nameplateMaxAlpha, x nameplateNotSelectedAlpha while another unit is the target (READ only; 1 when
     -- unreadable). A secret / missing alpha = 1 (the tint as before at9)
+    local function getCVar(k) return C_CVar.GetCVar(k) end                    -- at11: made once
+    local function hasTarget() return UnitExists("target") == true end
     local function cvn(k)
-        local ok, v = pcall(function() return C_CVar.GetCVar(k) end)
+        local ok, v = pcall(getCVar, k)
         v = ok and type(v) == "string" and tonumber(v) or nil
         return (v and v > 0) and v or nil
     end
@@ -5999,8 +6169,11 @@ do
         if pa <= 0 then return 0 end
         local c = R.full
         if not c then                                                -- read once a tick (R.tick clears it)
-            local okT, hasT = pcall(function() return UnitExists("target") == true end)
-            c = { max = cvn("nameplateMaxAlpha") or 1, ns = (okT and hasT) and (cvn("nameplateNotSelectedAlpha") or 1) or 1 }
+            local okT, hasT = pcall(hasTarget)
+            c = R.fullT or {}                                        -- at11: one table, refilled
+            R.fullT = c
+            c.max = cvn("nameplateMaxAlpha") or 1
+            c.ns = (okT and hasT) and (cvn("nameplateNotSelectedAlpha") or 1) or 1
             R.full = c
         end
         local full = isTarget and c.max or c.max * c.ns
@@ -6010,15 +6183,30 @@ do
         return math.min(1, pa) * x * x * (3 - 2 * x)
     end
 
+    -- at11: the tick's reads, each a function made once (each was a new closure per mob per frame); the same bodies under the same pcall
+    local function plateOf(tok) return C_NamePlate.GetNamePlateForUnit(tok) end
+    local function isTargetUnit(tok) return UnitIsUnit(tok, "target") == true end
+    local function ufFlying() return type(WC.uf) == "table" and WC.uf.flying and WC.uf.flying() end
+    local function targetBarHp()
+        local uf = WC.uf
+        return type(uf) == "table" and uf.target and uf.tb and uf.tb.f and uf.tb.f:IsShown() and uf.tb.f.hp or nil
+    end
+    local function healthBarOf(plate) return plate.UnitFrame and plate.UnitFrame.HealthBarsContainer end
+    local function unitFrameOf(plate) return plate and plate.UnitFrame end
+    local function strataOf(ref) return ref:GetFrameStrata() end
+    local function levelOf(ref) return ref:GetFrameLevel() end
+    local seen = {}                                                  -- at11: kept, wiped each tick
+    local function wipe(t) for k in pairs(t) do t[k] = nil end end
+
     function R.tick(dt)
         local rec = A and A.last
         R.full = nil
         local on = R.wanted() and rec and type(rec.m) == "table" and not A.off
         if not on and R.inactive then return end
         if on then R.inactive = false end
-        local seen = {}
+        wipe(seen)
         R.n = 0
-        R.why = {}
+        if type(R.why) == "table" then wipe(R.why) else R.why = {} end
         if on then
             local plv = A.pv and A.pv(UnitLevel, "player")
             for _, m in ipairs(rec.m) do
@@ -6027,7 +6215,7 @@ do
                 if st then okE, whyE = R.eligible(m, st.tok) end
                 local plate
                 if okE then
-                    local okP, p = pcall(function() return C_NamePlate.GetNamePlateForUnit(st.tok) end)
+                    local okP, p = pcall(plateOf, st.tok)
                     plate = okP and p or nil
                     if not plate then okE, whyE = false, "no plate" end
                 end
@@ -6052,18 +6240,16 @@ do
                     o.active = true
                     -- at7 (the user: "The aggro tint is still showing hovering over targeted mobs instead of on the target frame"): the
                     -- TARGET's tint goes round Hub's target bar while it shows (the same HUD bar outline), never over its plate
-                    local okT, isT = pcall(function() return UnitIsUnit(st.tok, "target") == true end)
+                    local okT, isT = pcall(isTargetUnit, st.tok)
                     local tbHp = nil
                     -- at9 (the user, 2026-11-13: the target's plate "transitions ... to the top of the screen"): while Hub's copy flies up
                     -- (WC.uf.flying) the target's tint is down - on neither the hidden plate nor a bar not shown yet - and fades in on
                     -- the bar once it lands
-                    local okF, fly = pcall(function() return okT and isT and type(WC.uf) == "table" and WC.uf.flying and WC.uf.flying() end)
+                    local okF, fly = true, false
+                    if okT and isT then okF, fly = pcall(ufFlying) end
                     local held = okF and fly == true
                     if okT and isT and not held then
-                        local okH, hp = pcall(function()
-                            local uf = WC.uf
-                            return type(uf) == "table" and uf.target and uf.tb and uf.tb.f and uf.tb.f:IsShown() and uf.tb.f.hp or nil
-                        end)
+                        local okH, hp = pcall(targetBarHp)
                         tbHp = okH and type(hp) == "table" and hp or nil
                     end
                     if tbHp then
@@ -6086,7 +6272,7 @@ do
                         o.f:ClearAllPoints()
                         -- at3: anchored to the plate's health bar, PAD out (only anchored to: never read or written); a plate
                         -- without one (another style, another add-on's plates): the plate itself, OUTSET out, as before
-                        local okB, bar = pcall(function() return plate.UnitFrame and plate.UnitFrame.HealthBarsContainer end)
+                        local okB, bar = pcall(healthBarOf, plate)
                         bar = okB and type(bar) == "table" and bar or nil
                         local to, pad = bar or plate, bar and R.PAD or R.OUTSET
                         -- at6: the top TOP_IN in, clear of the name's letters (at5's layering below the plate's strata is GONE: the
@@ -6100,10 +6286,10 @@ do
                     -- at4: under the plate's UnitFrame (its name, level, bar fill): its strata, one level below (re-read each
                     -- tick: a targeted plate is raised)
                     -- at7: on the target bar, under the bar's own frame (its strata, one level below)
-                    local okU, uf = pcall(function() return plate and plate.UnitFrame end)
+                    local okU, uf = pcall(unitFrameOf, plate)
                     local ref = (o.onBar and tbHp:GetParent()) or (okU and type(uf) == "table" and uf) or plate
-                    local okS, strata = pcall(function() return ref:GetFrameStrata() end)
-                    local okL, lvl = pcall(function() return ref:GetFrameLevel() end)
+                    local okS, strata = pcall(strataOf, ref)
+                    local okL, lvl = pcall(levelOf, ref)
                     strata = okS and type(strata) == "string" and strata or "BACKGROUND"
                     lvl = okL and num(lvl) or 1
                     if o.strata ~= strata then o.f:SetFrameStrata(strata); o.strata = strata end
@@ -6141,6 +6327,15 @@ do
         R.inactive = not on
     end
 
+    -- at11: at most every TICK_S, with the time since the last tick (so its smoothing and fade keep their speed)
+    local acc = 0
+    local function onUpdate(_, elapsed)
+        acc = acc + (tonumber(elapsed) or 0)
+        if acc < R.TICK_S then return end
+        local dt = acc
+        acc = 0
+        pcall(R.tick, dt)
+    end
     local f = CreateFrame("Frame")
-    f:SetScript("OnUpdate", function(_, elapsed) pcall(R.tick, elapsed) end)
+    f:SetScript("OnUpdate", onUpdate)
 end

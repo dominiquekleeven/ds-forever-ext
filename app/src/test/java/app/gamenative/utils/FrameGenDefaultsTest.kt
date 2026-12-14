@@ -93,7 +93,7 @@ class FrameGenDefaultsTest {
         assertTrue(FrameGen.enabled)
         assertEquals(2, FrameGen.multiplier)
         assertEquals(30, FrameGen.fpsLimit)
-        assertFalse(FrameGen.migrateLimit { fail("legacy migration must not overwrite ext.2") })
+        assertFalse(FrameGen.migrateLimit(40) { fail("legacy migration must not overwrite ext.2") })
         val c = container().apply {
             putExtra("fpsLimiterEnabled", "true"); putExtra("fpsLimiterTarget", "40")
             putExtra(LsfgVkManager.EXTRA_MULTIPLIER, "3")
@@ -175,7 +175,7 @@ class FrameGenDefaultsTest {
         assertTrue(FrameGen.enabled)
         assertEquals(2, FrameGen.multiplier)
         assertEquals(30, FrameGen.fpsLimit)
-        assertFalse(FrameGen.migrateLimit { fail("reset must not restore legacy cap") })
+        assertFalse(FrameGen.migrateLimit(40) { fail("reset must not restore legacy cap") })
         val c = container().apply { putExtra("fpsLimiterEnabled", "true"); putExtra("fpsLimiterTarget", "40") }
         LsfgVkManager.applyDsForever(c)
         assertEquals("30", c.getExtra("fpsLimiterTarget"))

@@ -53,10 +53,12 @@ def rig():
     lua.execute(code[start:end] + "\nkeep_test=keep")
     lua.globals().keep = lua.globals().keep_test
     for sig in ("local function superTracked(", "local function inLog("):
-        start = code.index(sig)
+        start = code.index("\n" + sig) + 1
         name = sig.split("function ")[1].split("(")[0]
         lua.execute(code[start:code.index("\nend", start) + 4] + f"\n{name}_test={name}")
         lua.globals()[name] = lua.globals()[name + "_test"]
+    start = code.index("\nunfocusUntracked = function(") + 1
+    lua.execute(code[start:code.index("\nend", start) + 4])
     for op in ("track", "untrack", "unfocus", "watch", "unwatch", "abandon"):
         function(lua, code, f"function OPS.{op}(")
     start = code.index("local ARM_SECONDS =")

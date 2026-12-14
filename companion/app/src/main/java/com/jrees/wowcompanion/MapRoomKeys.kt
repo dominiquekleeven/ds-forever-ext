@@ -23,6 +23,11 @@ import kotlin.math.sign
  *   LIST  D-pad up / down: the rows; left: back to the map. A: a header opens / closes its group, a quest is tracked + focused.
  *         X: track or untrack. Y on a quest: its options, the game's quest-log menu ([questOptions]; the user after b108: "When
  *         browsing the quests pane, Y should have a more options on the quest like with wow to share and abandon quests"). B: Home.
+ *   THE QUEST PANEL (A on a quest marker; the view's QuestPanel): its A / X / Y on its own quest, B closes it. The D-pad is never its
+ *         (fix/maplist-up, the user's pick "Always to the list" after 1.0.49's "Pressing up on the dpad in my map home menu is not
+ *         letting me scroll up on the quests like it should?"): D-pad right is the quest list with it open too (no "Into the quest"),
+ *         the panel follows the list's quest (a header row leaves it), and its text scrolls on the right stick while it is longer than
+ *         its box (the zoom then; LB / RB still zoom).
  * A menu (Show:, More actions / a breadcrumb's list, a quest's options, Abandon's question) takes the keys first while it is open
  * (the view; [menuMove] for the lists).
  */
@@ -51,6 +56,16 @@ object MapRoomKeys {
         data class ToggleTrack(val quest: Int) : Do()
         data class ListMove(val d: Int) : Do()
         data class QuestOptions(val quest: Int) : Do()
+        /** A on an empty spot of a map with a world position ([CustomPin]): the custom pin there, focused */
+        object SetPin : Do()
+        /** A on the custom pin itself: it goes */
+        object ClearPin : Do()
+        /** A on the pin's list row: focus it / let its focus go */
+        object PinFocus : Do()
+        /** X on the pin's list row: it goes */
+        object PinClear : Do()
+        /** D-pad down on the map (feat/dungeon-atlas): the Dungeons mode ([DungeonAtlasPane]) */
+        object Dungeons : Do()
     }
 
     /**
@@ -65,6 +80,10 @@ object MapRoomKeys {
         val hasParent: Boolean, val listHasQuests: Boolean,
         val listHeader: String? = null, val hoverCity: Int? = null, val hoverFocused: Boolean = false, val hoverTracked: Boolean = false,
         val sideBarOn: Boolean = true, val sideBarHere: Boolean = true,
+        /** [CustomPin]: [hoverOther] = something else A or the cursor shows is under it (a flight point, the guard's flag); [pinUnder] =
+         *  the custom pin is under the cursor; [pinCan] = the shown map turns a spot into world yards; [listPin] = the list cursor is on
+         *  the pin's row */
+        val hoverOther: Boolean = false, val pinUnder: Boolean = false, val pinCan: Boolean = false, val listPin: Boolean = false,
     )
 
     fun press(k: String, c: Ctx): Do {
@@ -72,6 +91,16 @@ object MapRoomKeys {
         if (k == "PAD2") return Do.Home
         // the user after b107: Y on the map = the game's "More actions" (the shown map's drop-down of its neighbours; none on the
         // world); in the list (after b108) Y on a quest = its options (the game's OpenQuestOptions), on a header nothing
+        if (c.region == Region.LIST && c.listPin) return when (k) {
+            "PAD1" -> Do.PinFocus
+            "PAD3" -> Do.PinClear
+            "PADDUP" -> Do.ListMove(-1)
+            "PADDDOWN" -> Do.ListMove(1)
+            "PADDLEFT" -> Do.ToMap
+            "PADLSHOULDER" -> Do.ZoomOut
+            "PADRSHOULDER" -> Do.ZoomIn
+            else -> Do.None
+        }
         if (k == "PAD4") return if (c.region == Region.LIST) c.listQuest?.takeIf { c.listHeader == null }?.let { Do.QuestOptions(it) } ?: Do.None
                                 else if (c.hasParent) Do.MoreActions else Do.None
         if (c.region == Region.LIST) return when (k) {
@@ -91,12 +120,20 @@ object MapRoomKeys {
             // the user after b109: "remove the up and down dpad for map level" (reversing b107's layers on up / down): the map's
             // layers change with A / X only, the game's way; up, down and left do nothing on the map (the game's up / down toggle its
             // full-screen map, which the room does not have)
-            "PADDUP", "PADDDOWN", "PADDLEFT" -> Do.None
+            // feat/dungeon-atlas (the user, 2026-12-07: a Dungeons mode in the Map room): D-pad down opens it
+            "PADDUP", "PADDLEFT" -> Do.None
+            "PADDDOWN" -> Do.Dungeons
             "PADDRIGHT" -> if (c.listHasQuests) Do.ToList else Do.None
             // the user on test61: "Selecting a zone with A opens that zone's quests", "Selecting a quest with A opens that quest in the
             // quest panel" (Track / Focus are the panel's and the list's now); "Change X to show / hide quests" - the SIDE BAR (after
             // test12), so nothing on the world, which has none
-            "PAD1" -> if (quest != null) Do.OpenQuest(quest) else openable(c)?.let { Do.Open(it) } ?: Do.None
+            // the custom pin (CustomPin, the user 2026-11-30: "press A in an empty space to set and focus a custom pin"): only where
+            // nothing else is under the cursor; on the pin itself A clears it
+            "PAD1" -> if (quest != null) Do.OpenQuest(quest) else openable(c)?.let { Do.Open(it) } ?: when (pinPress(c)) {
+                CustomPin.Press.SET -> Do.SetPin
+                CustomPin.Press.CLEAR -> Do.ClearPin
+                CustomPin.Press.PASS -> Do.None
+            }
             "PAD3" -> if (c.sideBarHere) Do.ToggleSideBar else Do.None
             // one zoom on every map, the world to a city (test53: "zoom out all the way to continents ... all the way in to the cities")
             "PADLSHOULDER" -> Do.ZoomOut
@@ -104,6 +141,10 @@ object MapRoomKeys {
             else -> Do.None
         }
     }
+
+    /** A's pin press on the map side: nothing under the cursor that A or its tooltip already has */
+    fun pinPress(c: Ctx): CustomPin.Press = CustomPin.press(
+        thingUnder = c.hoverQuest?.takeIf { c.zoneView } != null || openable(c) != null || c.hoverOther, onPin = c.pinUnder, canPlace = c.pinCan)
 
     /** the map under the cursor that A opens: a capital in a zone, a zone on a continent / the world */
     private fun openable(c: Ctx): Int? = if (c.zoneView) c.hoverCity else c.hoverZone
@@ -165,19 +206,25 @@ object MapRoomKeys {
         else -> SkipDo.None
     }
 
-    enum class Prompt { CHANGE_MAP, FOCUS_TRACK, FOCUS, TRACK, UNTRACK, BACK, QUESTS, OPEN, OPEN_QUEST, SHOW_QUESTS, HIDE_QUESTS, MORE, ZOOM }
+    enum class Prompt { CHANGE_MAP, FOCUS_TRACK, FOCUS, TRACK, UNTRACK, BACK, QUESTS, OPEN, OPEN_QUEST, SHOW_QUESTS, HIDE_QUESTS, MORE, ZOOM,
+        SET_PIN, CLEAR_PIN }
 
     /** the map side's legend, the current mapping (the user on test61: "the glyphs need to be updated"): A Open / Open quest, X Show /
-     *  Hide quests (the side bar; not on the world), Y More actions, B Back, the right stick up / down Zoom (LB / RB still step it; the
+     *  Hide quests (the side bar; not on the world), Y More actions, the right stick up / down Zoom (LB / RB still step it; the
      *  user after test12: "the Right stick Icon with little white arrows over and under it"), D-pad right Quests */
     fun legend(c: Ctx): List<Prompt> {
         val out = ArrayList<Prompt>()
         val quest = c.hoverQuest?.takeIf { c.zoneView && c.region == Region.MAP }
         if (quest != null) out += Prompt.OPEN_QUEST else if (openable(c) != null) out += Prompt.OPEN
+        else if (c.region == Region.MAP) when (pinPress(c)) {
+            CustomPin.Press.SET -> out += Prompt.SET_PIN
+            CustomPin.Press.CLEAR -> out += Prompt.CLEAR_PIN
+            CustomPin.Press.PASS -> {}
+        }
         if (c.sideBarHere) out += if (c.sideBarOn) Prompt.HIDE_QUESTS else Prompt.SHOW_QUESTS
         if (c.hasParent) out += Prompt.MORE
         out += Prompt.ZOOM
-        out += Prompt.BACK
+        // (no BACK: B is Home on the map, the room bar's swirl carries it; the user: "The back glyph in the map room is redundant")
         if (c.listHasQuests) out += Prompt.QUESTS
         return out
     }

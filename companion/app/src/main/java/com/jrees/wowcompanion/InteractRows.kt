@@ -5,6 +5,7 @@ object InteractRows {
     fun of(cmd: String, auctionRowTap: String? = null): String = when (cmd.substringBefore(' ')) {
         "ahrow" -> if (auctionRowTap == "iqty") "iqty" else "ibuy"
         "opt", "take", "turnin", "pick", "trhead", "ahcat", "ahsfold" -> "ipick"
+        "qfdel" -> "ipick"                                 // Interact i176: a quest log full row's abandon (a finger's 1 s hold)
         "buy", "train", "pet", "mail", "ahres", "taxi", "bkdo", "loot" -> "ibuy"
         "sell", "mailtake", "mailmoney", "mailall", "bkpick", "bkput", "lootdelc", "lootdelr", "maildetach", "ahsitem", "ahfav" -> "isell"
         // Interact i171: the AH Sell form's 14 cells live on isell (iact ran out of columns: the confirm's Post and Reset drew grey)
@@ -14,6 +15,8 @@ object InteractRows {
         "mailtab", "mailopenall" -> "isell"
         // Interact i180: the letters' two shared cells (a letter's number by the iqty cell first: MailRow)
         "mailrow" -> "isell"
+        // Interact i189 (fix/hold-delete-anim): Make Space's fire-at-fill switch, tapped by a TEST build only (MakeSpaceFill)
+        "lootfill" -> "isell"
         "lookbag", "ahfilter", "look" -> "ipick"
         "tradein" -> "ibuy"
         "tradeout", "tradepick" -> "isell"

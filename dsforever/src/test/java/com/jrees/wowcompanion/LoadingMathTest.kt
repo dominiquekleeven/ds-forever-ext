@@ -170,6 +170,28 @@ class LoadingMathTest {
         assertTrue("a frame's light costs $ms ms on the PC (the phone is ~3-5x slower; 33 ms per frame)", ms < 6.0)
     }
 
+    /** Compare the fast paths with the original pow formulas. */
+    @Test fun theCheapLightKeepsTheSameValues() {
+        for (i in 0..20) {
+            val u = i / 20f
+            assertEquals("the rise at $u", Math.pow(u.toDouble(), 1.5).toFloat(), LoadingMath.life(u * LoadingMath.RISE), 1e-6f)
+        }
+        assertEquals(1f, LoadingMath.life(LoadingMath.RISE), 0f)
+        assertEquals(1f, LoadingMath.life(LoadingMath.RISE * 3f), 0f)
+        val k = LoadingMath.N / LoadingMath.SWIRL
+        for (tn in listOf(0f, 0.25f, 0.5f, 1f)) for (age in listOf(0f, LoadingMath.HOLD, LoadingMath.HOLD + LoadingMath.FADE * 0.5f, 5f)) {
+            val grow = (age / (LoadingMath.HOLD + LoadingMath.FADE * 0.5f)).coerceIn(0f, 1f)
+            val r = (LoadingMath.R0_IN + tn * LoadingMath.R0_OUT + LoadingMath.SPREAD * (1f - (1f - grow) * (1f - grow))) * k
+            var d = 0f
+            while (d <= r * 1.2f) {
+                val e = (1f - d / r).coerceIn(0f, 1f)
+                assertEquals("the band at $d px, tn $tn, age $age", Math.pow((e * e * (3f - 2f * e)).toDouble(), 0.8).toFloat(), LoadingMath.band(d, tn, age), 1e-6f)
+                d += r / 24f
+            }
+            assertEquals(0f, LoadingMath.band(r * 2f, tn, age), 0f)   // past the band: exactly dark, no pow
+        }
+    }
+
     /** a screen shows something: a lit place of the picture, or the spark / its tail / a mote on it */
     private fun showing(r: LoadingMath.Region, t: Float, seed: Long): Boolean {
         val tmp = FloatArray(3)

@@ -18,8 +18,15 @@ import org.json.JSONObject
  * INPUT, all read here while open (its own PadInput, as the consumables wheel): a stick lights a slice, letting it go OR A picks (the
  * user 2026-10-09, "A picks too", as our other wheels); B closes (on Emotes: back to the main page); LB / RB the pages; the right
  * stick's click drops the pick; D-pad Up = Emotes, Down = Sit / Stand (both on the release; Sit closes the wheel as an emote does,
- * [HomePauseModel.SIT]); Start closes. A finger works too. Y (or a tap on the top-right corner's power button) asks "Close DS Forever?"
- * ([PausePower]; feat/pause-power, the user 2026-11-18): A closes DS Forever (and WoW, on the PC too while streaming), B goes back.
+ * [HomePauseModel.SIT]); Start closes. A finger works too. THE CORNERS (the user, 2026-11-24: "the power button swapped to the left side
+ * and then an edit button added on the right set to the x button that puts them into the home edit mode. Change the power button to
+ * select or minus"): Select / Minus (or a tap on the top-LEFT corner's power button) asks "Close DS Forever?" ([PausePower]): A closes
+ * DS Forever at once (ExitNow, in a fight too), B goes back; X (or a tap on the top-RIGHT corner's pencil) folds the wheel and opens
+ * Edit Home ([HomePauseModel.EDIT]; a fight: Edit Home's own refusal, its pencils flash). SINGLE SCREEN MODE (the user, 2026-11-25: "The
+ * button to shift it needs to be in the pause menu below the edit mode button"; the pick "Icon on Y"): Y (or a tap below Edit) switches One screen / Two screens
+ * ([HomePauseModel.SCREENS]: the wheel folds, then the host switches; a refusal stays on the wheel's red line), only while a second
+ * screen exists (SingleScreen.offered). In single screen mode the wheel spans the top screen, its hub is Home's glance (A with nothing
+ * lit, a tap on it: [HomePauseModel.HOME_GLANCE]) and a tap on the dim beside the panel closes it.
  *
  * THE CONTROLLER: while open it holds the guest "radial" (the consumables wheel's; never both open: the router only sends "pause" when
  * no guest holds), so the game acts on none of it; Quests q34 adds Start to that guest's keys.
@@ -60,9 +67,22 @@ class HomePauseView(
     private val power = PausePower.Flow()
     /** a finger held on the power button; on the prompt's Cancel or Close (UiKit.POWER_*), -1 none */
     private var powerDown = false
+    /** a finger held on the Edit button */
+    private var editDown = false
+    /** single screen mode: a finger held on the One screen / Two screens button */
+    private var screensDown = false
+    /** single screen mode is on (the host's: its top window): the hub is Home's glance, the corners at the top screen's corners */
+    var single = false
+    /** the host's: why the One screen / Two screens switch can't go now (SingleScreen.refusal), null = it can */
+    var screensRefusal: () -> String? = { null }
+    /** the host's, single screen mode only (the review 2026-11-25): why Edit can't open now (a fight: Home's pencils would flash on a page
+     *  that is not drawn), said on the red line with the wheel kept; null = Edit folds the wheel as always (two screens: never set) */
+    var editRefusal: () -> String? = { null }
     private var powerPressed = -1
     /** the prompt's line, fixed when it opened (a stream ending meanwhile doesn't change the question asked) */
     private var powerStream = false
+    /** issue 644: ExitNow.cancels when Close was confirmed - a change = the player cancelled the game's countdown: the exit called off */
+    private var powerCancels = 0
 
     private val flow = HomePauseModel.Flow()
     private var openedAt = 0L
@@ -112,6 +132,8 @@ class HomePauseView(
      */
     private var freeOutAt = 0L
     fun awaitsFree(now: Long = SystemClock.uptimeMillis()): Boolean = !isOpen && freeOutAt != 0L && !freed && now - freeOutAt < FREE_ANSWER_MS
+    /** single screen mode's switch waits for the wheel's controller free: its stick wait, or its free not yet answered */
+    fun freePending(now: Long = SystemClock.uptimeMillis()): Boolean = stickWait || awaitsFree(now)
 
     init { visibility = GONE; isClickable = true }
 
@@ -128,13 +150,15 @@ class HomePauseView(
             val a = IntArray(2); val b = IntArray(2)
             strip.getLocationOnScreen(a); getLocationOnScreen(b)
             // P4: the XP track hidden on Home is Home's place, not the bar's: the bar starts under it
-            if (strip.height > 0) (a[1] - b[1]).toFloat() - strip.translationY + strip.trackGone else 0f
+            // (single screen mode with no room under the wheel: the bar is not shown, the D-pad bar its own height)
+            if (strip.height > 0 && (!single || strip.isShown)) (a[1] - b[1]).toFloat() - strip.translationY + strip.trackGone else 0f
         }
         openByStart = byStart
         UiKit.pauseRoomy = true                                             // feat/pause-power: Home's controller goes up, the wheel grows
-        power.reset(); powerDown = false; powerPressed = -1
+        power.reset(); powerDown = false; powerPressed = -1; editDown = false; screensDown = false
         LatLog.mark("wheel", "pause open")
         flow.reset(); flow.holdOpen = !HomeSettings.pauseTap; flow.pickA = HomeSettings.pausePickA      // its own pair (the user, 2026-10-09)
+        flow.single = single
         psState()
         flow.armMs = RadialModel.ARM_MS; flow.openAt = SystemClock.uptimeMillis(); stickWait = false; removeCallbacks(stickBack)
         afterStick = null
@@ -357,7 +381,8 @@ class HomePauseView(
         // close; while the close runs nothing answers
         if (power.busy) {
             when {
-                power.state == PausePower.State.CLOSING -> {}
+                // issue 644: while the game saves first, A = Close now (the wait skipped, the exit at once)
+                power.state == PausePower.State.CLOSING -> if (pressed(PadInput.SLOT_FACE_BOTTOM)) closeNow("A")
                 pressed(PadInput.SLOT_FACE_BOTTOM) -> powerAct(power.confirm(), "A")
                 pressed(PadInput.SLOT_FACE_RIGHT) -> powerAct(power.cancel(), "B")
                 pressed(PadInput.SLOT_START) -> { power.reset(); close("Start (the power prompt)") }
@@ -377,8 +402,11 @@ class HomePauseView(
         }
         when {
             pressed(PadInput.SLOT_START) -> { close("Start"); return }
-            // feat/pause-power: Y = the power button (its glyph on the button's corner)
-            pressed(PadInput.SLOT_FACE_TOP) -> { powerAct(power.press(powerRefusal()), "Y"); return }
+            // the corners (the user, 2026-11-24): Select / Minus = the power button (left), X = Edit (right); their glyphs on the buttons
+            pressed(PadInput.SLOT_SELECT) -> { powerAct(power.press(powerRefusal()), "Select"); return }
+            pressed(PadInput.SLOT_FACE_LEFT) -> { editPress("X"); return }
+            // single screen mode (the user's pick "Icon on Y"): Y = the One screen / Two screens button below Edit
+            pressed(PadInput.SLOT_FACE_TOP) -> { screensPress("Y"); return }
             pressed(PadInput.SLOT_FACE_RIGHT) -> { if (flow.b() == HomePauseModel.Act.Close) pressHub() else invalidate(); return }
             pressed(PadInput.SLOT_RSTICK) -> { flow.cancel(); invalidate() }
             pressed(PadInput.SLOT_FACE_BOTTOM) -> act(flow.a())
@@ -418,6 +446,24 @@ class HomePauseView(
         invalidate()
     }
 
+    /** issue 644: the exit was called off (the game's countdown cancelled): the prompt gone, the wheel closed, back in the game */
+    private fun exitCalledOff() {
+        if (power.state != PausePower.State.CLOSING || ExitNow.cancels == powerCancels) return
+        powerCancels = ExitNow.cancels
+        power.reset(); powerPressed = -1
+        Log.i("WCLOG", "pause: power prompt CALLED OFF (the game's countdown cancelled): staying in the game")
+        close("the exit called off")
+    }
+
+    /** issue 644: the close under way is waiting for the game's own save (the prompt's Close now shows) */
+    private fun savingNow() = power.state == PausePower.State.CLOSING && ExitNow.saving
+
+    /** issue 644: Close now - the game's save no longer waited for, DS Forever closes at once */
+    private fun closeNow(how: String) {
+        if (ExitNow.closeNow()) Log.i("WCLOG", "pause: power prompt CLOSE NOW ($how): the game's save not waited for")
+        invalidate()
+    }
+
     /** feat/pause-power: what the power button / its prompt did */
     private fun powerAct(a: PausePower.Act, how: String) {
         when (a) {
@@ -428,13 +474,37 @@ class HomePauseView(
                 Log.i("WCLOG", "pause: power prompt OPEN ($how; ${if (powerStream) "streaming" else "local"})")
             }
             PausePower.Act.Cancelled -> Log.i("WCLOG", "pause: power prompt CANCELLED ($how)")
-            PausePower.Act.Confirmed -> { Log.i("WCLOG", "pause: power prompt CLOSE ($how): DS Forever closes"); onPower() }
+            PausePower.Act.Confirmed -> { Log.i("WCLOG", "pause: power prompt CLOSE ($how): DS Forever closes"); powerCancels = ExitNow.cancels; onPower() }
             is PausePower.Act.Refused -> { Log.i("WCLOG", "pause: power refused (${a.line})"); say(a.line) }
         }
         invalidate()
     }
 
-    /** the preview / tests only: the prompt up ([closing] = the close under way), as Y would open it */
+    /** the corner's Edit (X or a touch): the wheel folds, then Edit Home's own entry (the host's [onPick] of [HomePauseModel.EDIT]) */
+    private fun editPress(how: String) {
+        editDown = false
+        editRefusal()?.let { no -> Log.i("WCLOG", "pause: Edit ($how) refused ($no)"); say(no); invalidate(); return }
+        Log.i("WCLOG", "pause: Edit ($how): the wheel folds, Edit Home opens")
+        after = HomePauseModel.EDIT
+        close("Edit ($how)")
+    }
+
+    /** the button below Edit (Y or a touch): nothing without a second screen, a refusal on the red line (the wheel stays), else the
+     *  wheel folds and the host switches ([HomePauseModel.SCREENS]) */
+    private fun screensPress(how: String) {
+        screensDown = false
+        when (val a = HomePauseModel.screensAct(SingleScreen.offered, screensRefusal())) {
+            HomePauseModel.Act.None -> { Log.i("WCLOG", "pause: Screens ($how): no second screen, nothing"); invalidate() }
+            is HomePauseModel.Act.Refuse -> say(a.slice.offLine ?: "").also { Log.i("WCLOG", "pause: Screens ($how) refused (${a.slice.offLine})") }
+            else -> {
+                Log.i("WCLOG", "pause: Screens ($how): the wheel folds, ${if (single) "two screens" else "one screen"} next")
+                after = HomePauseModel.SCREENS
+                close("Screens ($how)")
+            }
+        }
+    }
+
+    /** the preview / tests only: the prompt up ([closing] = the close under way), as Select would open it */
     fun previewPower(streamingNow: Boolean, closing: Boolean = false) {
         power.reset(); power.press(null); powerStream = streamingNow
         if (closing) power.confirm()
@@ -455,8 +525,61 @@ class HomePauseView(
                 game(cmd)
             }
             HomePauseModel.Kind.ROOM, HomePauseModel.Kind.HOME -> { after = s; close("a room picked") }
+            HomePauseModel.Kind.WINDOW -> window(s.key)
             HomePauseModel.Kind.LATER -> say(s.offLine ?: HomePauseModel.LATER_LINE)
         }
+    }
+
+    /**
+     * feat/wheel-game-windows (the owner's ruling 2026-12-02, issue 651: "Open game windows"): Collections / Clock = one tap on the cell
+     * that clicks the game's own button (Spells' "radial" row, Radial.lua r31), then the wheel closes and Home is where B closes it again
+     * ([GameWindows.closeFor]); Minimap Settings = the pause row's "wininfo", the wheel closes, and the game's tracking button is pressed
+     * as a finger would once its fresh box comes ([onGameWinDoc]); a grey (a fight, an older add-on, nothing in the game) says why and
+     * the wheel stays
+     */
+    private fun window(key: String) {
+        val now = SystemClock.uptimeMillis()
+        when (val o = GameWindows.open(key, GameWindows.doc, inFight())) {
+            is GameWindows.Open.Refuse -> { Log.i(TAG, "pause: window $key refused (${o.line})"); say(o.line) }
+            GameWindows.Open.Shown -> { Log.i(TAG, "pause: window $key shows already"); after = HomePauseModel.WINDOW_HOME; close("the game's window shows already") }
+            is GameWindows.Open.Cell -> {
+                val sent = TapBridge.tap(context, questsPad(), o.row, o.col) { why -> Log.i(TAG, "pause: window $key tap refused ($why)") }
+                Log.i(TAG, "pause: window $key ${if (sent) "sent" else "NOT sent"} (${o.row} ${o.col})")
+                if (!sent) { say(GameWindows.NO_ADDON_LINE); return }
+                GameWindows.markOpened(key, now)
+                lastActAt = now
+                after = HomePauseModel.WINDOW_HOME
+                close("a game window")
+            }
+            GameWindows.Open.Info -> {
+                val sent = TapBridge.tap(context, questsPad(), HomePauseModel.ROW, GameWindows.INFO_COL) { why -> Log.i(TAG, "pause: wininfo refused ($why)") }
+                Log.i(TAG, "pause: window $key: wininfo ${if (sent) "asked" else "NOT asked"}")
+                if (!sent) { say(GameWindows.NO_ADDON_LINE); return }
+                trkWantAt = now
+                lastActAt = now
+                after = HomePauseModel.WINDOW_HOME
+                close("Minimap Settings: the game's own menu")
+                postDelayed({ if (trkWantAt == now) { trkWantAt = 0L; showHint("The game's minimap button didn't answer") } }, GameWindows.INFO_WAIT_MS)
+            }
+        }
+    }
+    /** feat/wheel-game-windows: when Minimap Settings asked for the tracking button's box (0 = not waiting) */
+    private var trkWantAt = 0L
+
+    /** Spells' `gwin` document (Radial.lua r31): kept for the picks and B; a fresh one ("info") answers Minimap Settings' ask */
+    fun onGameWinDoc(msg: JSONObject) {
+        val now = SystemClock.uptimeMillis()
+        GameWindows.onDoc(msg, now)
+        if (trkWantAt != 0L && msg.optString("why") == "info") {
+            val fresh = now - trkWantAt <= GameWindows.INFO_WAIT_MS
+            trkWantAt = 0L
+            if (!fresh) return
+            val b = GameWindows.trackingBox(GameWindows.doc) ?: run { showHint(GameWindows.NOT_HERE_LINE); return }
+            val sent = TapBridge.tapGame(context, questsPad(), b.cx, b.cy, "the game's minimap tracking button") { w -> Log.i(TAG, "pause: tracking press refused ($w)") }
+            Log.i(TAG, "pause: the game's minimap tracking button ${if (sent) "pressed" else "NOT pressed"}")
+            if (!sent) showHint("Couldn't reach the game")
+        }
+        if (isOpen) invalidate()
     }
 
     /**
@@ -550,6 +673,8 @@ class HomePauseView(
     private var gameWantAt = 0L
     /** gm3: a fight (the host's): said when the game's menu does not come */
     var inFight: () -> Boolean = { false }
+    /** feat/legacy-room: the Legacy slice's grey line (LegacyModel.wheelOff of the add-on's last `legacy` document); null = live */
+    var legacyOff: () -> String? = { null }
 
     /** gm3 step 1: the game's Menu micro button, as a finger would press it (the game opens its own menu) */
     private fun gameMenuTap(why: String) {
@@ -629,7 +754,14 @@ class HomePauseView(
 
     private fun slices(): List<UiKit.PauseSlice?> { psState(); return flow.slices().map { it?.let { s -> UiKit.PauseSlice(s.key, s.label, s.enabled) } } }
     /** pk1: the Polestar slices follow the Map's state (a skip made from the wheel: Previous lights at the next frame) */
-    private fun psState() { val (sk, pv) = runCatching { polestar() }.getOrDefault(false to false); flow.psSkip = sk; flow.psPrev = pv }
+    private fun psState() {
+        val (sk, pv) = runCatching { polestar() }.getOrDefault(false to false); flow.psSkip = sk; flow.psPrev = pv
+        // feat/wheel-game-windows: the game windows' greys follow the add-on's last `gwin` and the fight, at every frame
+        val fight = runCatching { inFight() }.getOrDefault(false)
+        flow.winOff = GameWindows.KEYS.mapNotNull { k -> GameWindows.offLine(k, GameWindows.doc, fight)?.let { k to it } }.toMap()
+        flow.djHidden = GameWindows.djHidden(GameWindows.doc)                 // feat/dj-pad: no DungeonJournal, no slice
+        flow.legacyOff = runCatching { legacyOff() }.getOrNull()       // feat/legacy-room: greyed with the game's line until unlocked
+    }
 
     override fun onDraw(c: Canvas) {
         if (!isOpen && glideAt != 0L) {
@@ -655,7 +787,7 @@ class HomePauseView(
             if (!menuHint()) { if (hintAt != 0L) { hintAt = 0L; visibility = GONE }; return }
             UiKit.asBody(pHint)
             c.drawText(Tr.t(hintText), width / 2f, HINT_Y, pHint)
-            postInvalidateDelayed(250L)
+            redrawIn(250L)
             return
         }
         val t = tNow()
@@ -677,10 +809,10 @@ class HomePauseView(
                     val tp = UiKit.bodyPaint(34f, android.graphics.Color.WHITE).apply { textAlign = android.graphics.Paint.Align.CENTER }
                     c.drawText(Tr.t(if (asking == "quit") "Exit the game?" else "Log out now?"), box.centerX(), box.top + 78f, tp)
                     UiKit.hints(c, box.centerX() + 150f, box.bottom - 56f, UiKit.okGlyph() to "Yes", UiKit.backGlyph() to "No")
-                    postInvalidateDelayed(250L)
+                    redrawIn(250L)
                 } else {
                     val ask = m.askLine(SystemClock.uptimeMillis()) ?: line
-                    if (ask != null) { UiKit.asBody(pHint); c.drawText(Tr.t(ask), width / 2f, height - ASK_Y_UP, pHint); postInvalidateDelayed(250L) }
+                    if (ask != null) { UiKit.asBody(pHint); c.drawText(Tr.t(ask), width / 2f, height - ASK_Y_UP, pHint); redrawIn(250L) }
                 }
             }
             return
@@ -695,19 +827,31 @@ class HomePauseView(
         val (disc, size) = discHere()
         val moving = UiKit.pauseRadial(c, screen, disc, size, slices(), flow.page, flow.pointed, flow.heldOption, tt, hubDown(), line,
             lineAlpha = lineAlpha, pickGlyph = flow.pickA, left = HomePauseModel.TRACKPAD_WORD, right = HomePauseModel.KEYBOARD_WORD,
-            hubGold = hubGold())
+            hubGold = hubGold(), hubGlyph = if (single) UiKit.okGlyph() else null)
         // feat/pause-power: the power button in the top-right corner, in with the top row (440 .. 600 of the open); its prompt over all
         // (the prompt dims the stage; the button stays bright over it, in its gold box, while its prompt is up)
+        val saveWait = savingNow()                                      // issue 644: the game's own save first
         if (power.busy) UiKit.pausePowerPrompt(c, screen, PausePower.context(powerStream),
-            closing = if (power.state == PausePower.State.CLOSING) PausePower.closing(powerStream) else null, pressed = powerPressed)
-        UiKit.pausePower(c, screen, ((tt - 440f) / 160f).coerceIn(0f, 1f), down = powerDown, lit = power.busy)
-        if (power.state == PausePower.State.CLOSING) postInvalidateDelayed(50L)       // the spinner turns
+            closing = if (power.state == PausePower.State.CLOSING) (if (saveWait) ExitNow.SAVING_LINE else PausePower.closing(powerStream)) else null,
+            pressed = powerPressed, closeNow = saveWait)
+        val cornersIn = ((tt - 440f) / 160f).coerceIn(0f, 1f)
+        UiKit.pausePower(c, screen, cornersIn, down = powerDown, lit = power.busy)
+        // the corners (the user, 2026-11-24): Edit in the top-right corner, under the prompt's dim while it asks
+        if (!power.busy) UiKit.pauseEdit(c, screen, cornersIn, down = editDown)
+        // single screen mode's button below Edit (the user, 2026-11-25), only while a second screen exists; its picture = where it goes
+        if (!power.busy && SingleScreen.offered) UiKit.pauseScreens(c, screen, cornersIn, down = screensDown, single = single)
+        if (power.state == PausePower.State.CLOSING) redrawIn(50L)       // the spinner turns
+        // issue 644 (the owner's pick 2026-12-01, "Cancel the exit"): the player cancelled the game's countdown - the prompt and the
+        // wheel go, the player stays in the game
+        if (power.state == PausePower.State.CLOSING && ExitNow.cancels != powerCancels) post { exitCalledOff() }
         // the open runs to its end whatever the kit says (its "moving" covers the wheel only, the panels slide too)
         if (moving || tt < UiKit.PAUSE_OPEN_MS || closingFrom >= 0f || hubPressAt != 0L || hubHeldAt != 0L || line != null) postInvalidateOnAnimation()
     }
 
     /** the bar's Home disc, in this view's coordinates: its middle and its width (the hub rises from it) */
     private fun discHere(): Pair<PointF, Float> {
+        // single screen mode with no room under the wheel (the bar is not shown): the hub rises from the screen's bottom middle
+        if (single && !strip.isShown) return PointF(width / 2f, height - Strip.HEIGHT / 2f) to 140f
         val r = strip.place(Room.HOME) ?: return PointF(width / 2f, height - 80f) to 140f
         val a = IntArray(2); val b = IntArray(2)
         strip.getLocationOnScreen(a); getLocationOnScreen(b)
@@ -744,10 +888,35 @@ class HomePauseView(
         if (power.busy) {
             val hit = UiKit.pausePowerPromptHit(scr, e.x, e.y)
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { powerPressed = if (hit >= 0 && power.asking) hit else -1; invalidate() }
+                MotionEvent.ACTION_DOWN -> { powerPressed = if (hit >= 0 && (power.asking || (hit == UiKit.POWER_CLOSE && savingNow()))) hit else -1; invalidate() }
                 MotionEvent.ACTION_MOVE -> if (powerPressed >= 0 && hit != powerPressed) { powerPressed = -1; invalidate() }
-                MotionEvent.ACTION_UP -> { powerPressed = -1; powerAct(power.touch(hit), "touch") }
+                MotionEvent.ACTION_UP -> {
+                    powerPressed = -1
+                    if (hit == UiKit.POWER_CLOSE && savingNow()) closeNow("touch") else powerAct(power.touch(hit), "touch")
+                }
                 MotionEvent.ACTION_CANCEL -> { powerPressed = -1; invalidate() }
+            }
+            return true
+        }
+        // the corner's Edit: a finger lifted on it = X
+        val onEdit = UiKit.pauseEditHit(scr, e.x, e.y)
+        if (editDown || (onEdit && e.actionMasked == MotionEvent.ACTION_DOWN)) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { editDown = true; invalidate() }
+                MotionEvent.ACTION_MOVE -> if (!onEdit) { editDown = false; invalidate() }
+                MotionEvent.ACTION_UP -> { editDown = false; if (onEdit) editPress("touch") else invalidate() }
+                MotionEvent.ACTION_CANCEL -> { editDown = false; invalidate() }
+            }
+            return true
+        }
+        // single screen mode's button below Edit: a finger lifted on it = Y (only while it is drawn: a second screen exists)
+        val onScreens = SingleScreen.offered && UiKit.pauseScreensHit(scr, e.x, e.y)
+        if (screensDown || (onScreens && e.actionMasked == MotionEvent.ACTION_DOWN)) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { screensDown = true; invalidate() }
+                MotionEvent.ACTION_MOVE -> if (!onScreens) { screensDown = false; invalidate() }
+                MotionEvent.ACTION_UP -> { screensDown = false; if (onScreens) screensPress("touch") else invalidate() }
+                MotionEvent.ACTION_CANCEL -> { screensDown = false; invalidate() }
             }
             return true
         }
@@ -778,13 +947,21 @@ class HomePauseView(
                 turn != 0 -> flow.turn(turn)
                 else -> {
                     val s = UiKit.pauseRadialHit(screen, e.x, e.y)
-                    act(flow.touch(if (s == UiKit.PAUSE_HUB) HomePauseModel.HUB else s))
+                    // single screen mode: a tap on the dim beside the centred panel (the game's side strips) closes the wheel
+                    if (single && s == -1 && dimAt(e.x)) close("the dim")
+                    else act(flow.touch(if (s == UiKit.PAUSE_HUB) HomePauseModel.HUB else s))
                 }
             }
             hubHeldAt = 0L
             invalidate()
         }
         return true        // the wheel takes every touch while it shows
+    }
+
+    /** single screen mode: [x] lies on the dim beside the centred 1240-wide panel (SingleScreen.panelBox's sides) */
+    private fun dimAt(x: Float): Boolean {
+        val b = SingleScreen.panelBox(width, height)
+        return x < b[0] || x >= b[2]
     }
 
     companion object {

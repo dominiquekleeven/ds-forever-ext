@@ -110,10 +110,11 @@ object HomeTouch {
      * ([HomeGrow.minimize], then the takeover off: no taps, nothing secure; the guest hold and PadOwnerSync's ENTER follow from the
      * layout as after B), without B's grace or trigger checks (those guard a FIGHT BUTTON; a finger on the bottom screen never is).
      * A module the takeover was covering shows again. True = something changed.
-     * [keepGrow] (In fights = Top screen live in a fight: [TopCombatBar.bShrinks] false, the review of 11-22): the grow is NOT minimized -
-     * nothing grew on the bottom screen and the add-on's Wings stay on the top screen to the fight's end, so the module only covers the
+     * [keepGrow] (In fights = Top screen live: [TopCombatBar.touchKeepsGrow], the review of 11-22 kept by the 11-23 B rule): the grow is
+     * NOT minimized - a finger never reaches the add-on's give-back, so its Wings stay on the top screen and the module only covers the
      * page; closed, the takeover comes straight back ([takeover]: the opened-in-fight mark lapses with the module) and the band slides
-     * back above the page instead of sitting at its rest box (with a red reminder) under the Wings.
+     * back above the page instead of sitting at its rest box (with a red reminder) under the Wings. (B does minimize: the add-on's own
+     * secure B gives the Wings back at the same press.)
      */
     fun open(flow: HomeFlow, grow: HomeGrow, m: HomeModule, now: Long, keepGrow: Boolean = false): Boolean {
         var changed = false
@@ -208,6 +209,7 @@ class HomeGrow(staleMs: Long = 20_000L) {
     private var attackWas = false                   // the last word of each, to see a START (false -> true)
     private var fightWas = false
     private var minimized = false
+    private var armed = false                       // Top screen live: the router's own switch (the padmap's `fight`, the Wings' word)
 
     /** a document said the auto-attack is [on] at [now] */
     fun noteAttack(on: Boolean, current: Boolean, now: Long) {
@@ -225,12 +227,38 @@ class HomeGrow(staleMs: Long = 20_000L) {
         fight.note(on, current, now)
     }
 
-    private fun on(now: Long) = attack.shown(now) || fight.shown(now)
+    private fun on(now: Long) = attack.shown(now) || fight.shown(now) || armed
+
+    /**
+     * THE WINGS' OWN START (In fights = Top screen, ActionBar nbar17; the user, 2026-11-23, testing 1523: "It also looks like the top
+     * slides out faster than the bottom slides up"): the Wings rise on the router's switch (the padmap's `fight`: a harmful press on a
+     * hostile target, PadMap's fightSw), the band only on an auto-attack / auto-repeat / combat word - for a caster that is the cast
+     * landing, 1.5-3 s after the Wings were up. With Top screen live (and not Party mode: its fights only) the switch is a THIRD start:
+     * on (0 -> 1) the grow shows as at a new start; off (1 -> 0) it no longer holds it (B / the give-back; the fight's own word still
+     * does). [on] = live && the switch. -> true when it changed
+     */
+    fun noteArmed(on: Boolean): Boolean {
+        if (on == armed) return false
+        if (on) minimized = false                   // a new start (as the router's re-arm)
+        armed = on
+        return true
+    }
 
     /** B while the big controller shows: shrink it until the next start. False when there was nothing to shrink. */
     fun minimize(now: Long): Boolean {
         if (minimized || !on(now)) return false
         minimized = true
+        return true
+    }
+
+    /**
+     * THE ADD-ON RE-ARMED (In fights = Top screen, the user's 11-23 B rule): after B shrank it mid-fight, the game's router armed its
+     * buttons again on a harmful press that started no auto-attack (a caster's next spell: no `aa` start the app could see) - the
+     * padmap's `fight` 0 -> 1. The grow shows again as at a new start; false when nothing was minimized
+     */
+    fun rearm(): Boolean {
+        if (!minimized) return false
+        minimized = false
         return true
     }
 
@@ -281,6 +309,11 @@ data class HomeAura(
     val enchant: Boolean = false,
     /** its column on the pad's `aurapick` row (character's a1 doc); null = not removable from here */
     val slot: Int? = null,
+    /** AURA SHEET (a10): the game's own isFromPlayerOrPlayerPet - true = yours (or your pet's), false = from someone else, null = not
+     *  said (an older add-on, or hidden by the game's aura lock) */
+    val mine: Boolean? = null,
+    /** AURA SHEET (a10): "food" (Well Fed, eating, drinking) or "flask" (flasks, phials), as the add-on tags it; null = neither */
+    val kind: String? = null,
 ) {
     val hidden get() = name == null && !enchant
 }
@@ -428,6 +461,8 @@ class HomeAuras(private val staleMs: Long = 40_000L, private val pendingMs: Long
                 index = num(field(o, "x"))?.toInt(),
                 enchant = enchant,
                 slot = num(field(o, "slot"))?.toInt(),
+                mine = field(o, "me") as? Boolean,
+                kind = plain(field(o, "k")),
             ))
         }
         return out
@@ -522,6 +557,8 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
     var inCombat = false
         private set
     private var focusId: Int? = null
+    /** fix/untrack-unfocus: the focused quest that left the tracker is no focus here ([UntrackFocus]) */
+    private val untrackFocus = UntrackFocus()
     private var hasFocusRow = false
     private var pendingId: Int? = null
     private var pendingAt = 0L
@@ -535,6 +572,8 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
     private var wantSentAt = 0L
     private var wantWhy: String? = null
     private var wantFailedAt = 0L
+    /** the picks a newer pick replaced while they waited: their own ok answer is not the newer one's failure */
+    private val older = HashSet<Int>()
     private var docAt = -1L
 
     /**
@@ -556,7 +595,11 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         }
         tracked = all.filter { it.tracked }
         untracked = all.filter { !it.tracked }
-        focusId = all.firstOrNull { it.focused }?.id ?: (if (q.has("focus")) q.optInt("focus") else null)
+        val gameFocus = all.firstOrNull { it.focused }?.id ?: (if (q.has("focus")) q.optInt("focus") else null)
+        // fix/untrack-unfocus (the user, 2026-11-30: "When untracking a quest it shiuld not remain focused."): a focus whose quest just
+        // left the tracker is none (the add-on clears the game's too: Quests.lua q72)
+        val kept = untrackFocus.focus(gameFocus ?: 0, tracked.mapTo(HashSet()) { it.id })
+        focusId = if (gameFocus != null && gameFocus > 0 && kept == 0) null else gameFocus
         shown = pickShown(all)
         inCombat = q.optBoolean("cb")
         // Quests.lua q5 folded its rows (qpick + qact); QuestPad answers for either pad (quests' QuestPad.kt)
@@ -573,15 +616,19 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
      * OPEN QUESTION for the user (not asked yet): what the strip shows when nothing is focused.
      */
     private fun pickShown(all: List<HomeQuest>): HomeQuest? =
-        all.firstOrNull { it.focused } ?: all.firstOrNull { it.id == focusId } ?: tracked.firstOrNull()
+        all.firstOrNull { it.focused && it.id == focusId } ?: all.firstOrNull { it.id == focusId } ?: tracked.firstOrNull()
 
     /** the app has no word from the game: it must not send; [live] comes from GameInput */
     fun tapDisc(questId: Int, live: Boolean, now: Long, explicit: Boolean = false): FocusTap {
-        if (questId == focusId && !explicit) return FocusTap.Already
+        // fix/untrack-unfocus (the user, 2026-11-30: "my game is struggling with focusing the quests that I am trying to focus"): the
+        // game's focus picked BACK while a newer pick still waits is a pick (it was "already focused" and nothing went: the game ended
+        // on the newer one)
+        if (questId == focusId && (want == null || want == questId) && !explicit) return FocusTap.Already
         val q = tracked.firstOrNull { it.id == questId } ?: return FocusTap.Refused("Not in your tracker any more")
         if (!live) return FocusTap.Refused("Waiting for the game")
         if (currentAt < 0 || now - currentAt >= freshMs) return FocusTap.Refused("Waiting for the game's quest list")
-        if (inCombat) return FocusTap.Refused("In combat")
+        // (no "In combat" here any more: SetSuperTrackedQuestID is an engine call the game allows in a fight - Quests.lua q13, the
+        // user's SPEC_COMBAT item 4 - and the refusal held the default push and the Polestar sync back for their 30 s retry)
         // a waiting FOCUS does not hold a newer one back (test50: the app's default focus push, refused by the game, blocked the
         // player's own tap for the whole 8 s wait): the newer choice replaces it. Any other waiting action still does.
         val waiting = pending(now)
@@ -589,6 +636,8 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         if (!hasFocusRow) return FocusTap.Refused("Focus is not on the tap pad yet")
         val slot = q.slot ?: return FocusTap.Refused("This quest has no tap column")
         pendingId = questId; pendingAt = now; pendingOp = "track"
+        want?.let { if (it != questId) older.add(it) }  // its answer may still come: an older pick's, never this one's failure
+        older.remove(questId)
         want = questId; wantTries = 1; wantFirstAt = now; wantSentAt = now; wantWhy = null; wantFailedAt = 0L
         return FocusTap.Send(questId, slot)
     }
@@ -622,6 +671,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
     private fun endWant() {
         if (pendingOp == "track" && pendingId == want) pendingId = null
         want = null
+        older.clear()
     }
 
     /** ps3 (the user, 2026-11-11): Polestar's step moved on from quest [id] the sync pushed: its focus check stops retrying it */
@@ -696,7 +746,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         if (questId != focusId) return FocusTap.Refused("That quest is not the focused one")
         if (!live) return FocusTap.Refused("Waiting for the game")
         if (currentAt < 0 || now - currentAt >= freshMs) return FocusTap.Refused("Waiting for the game's quest list")
-        if (inCombat) return FocusTap.Refused("In combat")
+        // (a fight: sent, as the focus - an engine call the game allows; Quests.lua q13)
         if (pending(now) != null) return FocusTap.Refused("Waiting for the game's answer")
         val slot = tracked.firstOrNull { it.id == questId }?.slot ?: return FocusTap.Refused("This quest has no tap column")
         pendingId = questId; pendingAt = now; pendingOp = "untrack"
@@ -715,6 +765,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         val w = want
         if (pendingOp == "track" && w != null && pending(now) != null) {
             if (msg.optBoolean("ok") && id == w) { endWant(); return "" }
+            if (msg.optBoolean("ok") && id != null && older.remove(id)) return null      // an older pick's answer: keep waiting
             wantWhy = if (msg.optBoolean("ok") && id != null) "the game focused $id instead (a stale column)"
                 else msg.optString("why", "").ifEmpty { "refused" } + (if (id != null && id != w) " (for quest $id)" else "")
             wantFailedAt = now
@@ -735,7 +786,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
     }
 
     /** the tap could not be sent (no pad geometry, device busy): nothing is waiting for an answer */
-    fun sendFailed() { pendingId = null; want = null }
+    fun sendFailed() { pendingId = null; want = null; older.clear() }
 
     /** the quest whose focus tap is waiting for the game's answer, while the wait lasts */
     fun pending(now: Long): Int? = if (pendingId != null && now - pendingAt < pendingMs) pendingId else null
@@ -745,6 +796,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         if (pendingId == null || now - pendingAt < pendingMs) return false
         pendingId = null
         want = null
+        older.clear()
         return true
     }
 
@@ -819,7 +871,9 @@ data class HomeChatLine(
  * about seeing"); [keep] of those are kept, so lines of a type the player has hidden never push shown ones out of the pane.
  */
 class HomeChatTail(private val keep: Int = 40, private val counts: (HomeChatLine) -> Boolean = { true }) {
-    private val lines = ArrayList<HomeChatLine>()
+    /** issue 622: this login's lines only (ChatSinceLogin: a logout, a switch or a client restart clears them) */
+    private val book = ChatSinceLogin<HomeChatLine>()
+    private val lines get() = book.lines
     private var lastS = 0L
     private var lastI = 0
     private var legacyN = -1
@@ -838,8 +892,8 @@ class HomeChatTail(private val keep: Int = 40, private val counts: (HomeChatLine
             val n = chat.optInt("n", -1)
             if (n == legacyN) return false
             legacyN = n
-            lines.clear()
-            for (k in 0 until a.length()) a.optJSONObject(k)?.let { lines.add(line(it)); added = true }
+            book.clear()
+            for (k in 0 until a.length()) a.optJSONObject(k)?.let { book.add(0L, line(it)); added = true }
             lastS = 0L; lastI = 0
         } else {
             for (k in 0 until a.length()) {
@@ -847,15 +901,21 @@ class HomeChatTail(private val keep: Int = 40, private val counts: (HomeChatLine
                 val i = o.optInt("i", 0)
                 if (s == lastS && i <= lastI) continue      // the ring again: already have it
                 lastS = s; lastI = i
-                lines.add(line(o)); added = true
+                if (book.add(s, line(o))) added = true
             }
         }
         // the oldest go while more than [keep] shown lines are kept; past [keep] x 4 lines in all, the oldest HIDDEN one goes
         var shown = lines.count(counts)
-        while (shown > keep) { if (counts(lines.removeAt(0))) shown-- }
-        while (lines.size > keep * 4) { val k = lines.indexOfFirst { !counts(it) }; lines.removeAt(if (k < 0) 0 else k) }
+        while (shown > keep) { if (counts(book.removeAt(0))) shown-- }
+        while (lines.size > keep * 4) { val k = lines.indexOfFirst { !counts(it) }; book.removeAt(if (k < 0) 0 else k) }
         return added
     }
+
+    /** issue 622: the character now (CharKey's whole key; null = named, its key not known yet). True = the old one's lines went */
+    fun character(key: String?): Boolean = book.character(key)
+
+    /** the game's logout ("bye") or a client restart: the lines clear. True = lines went */
+    fun loggedOut(): Boolean = book.loggedOut()
 
     private fun line(o: JSONObject) = HomeChatLine(
         ch = o.optString("ch", "other"),
@@ -956,16 +1016,17 @@ class HomeBack {
 
         /** the capture ids that hold the controller for room [roomName] (the inverse of [roomsOf]) */
         fun idsOf(roomName: String): Set<String> =
-            listOf("bags", "spells", "character", "calendar", "macros", "professions", "groupfinder", "social", "map",
+            listOf("bags", "spells", "character", "calendar", "macros", "collections", "professions", "groupfinder", "social", "map",
                 "pad:settings", "pad:quests", "pad:map", "pad:chat").filter { roomName in roomsOf(it) }.toSet()
 
         /** the rooms (Room names) a capture id holds the controller for; empty = no room (Interact's "npc", Home's own, the bar) */
         fun roomsOf(who: String): Set<String> = when (who) {
             "bags" -> setOf("BAGS")
-            "spells" -> setOf("SPELLBOOK", "TALENTS", "CONTROLLER")     // the Controller room is the same guest's page (b17 croom)
+            "spells" -> setOf("SPELLBOOK", "TALENTS", "CONTROLLER", "LEGACY")     // the Controller room is the same guest's page (b17 croom); the 1610 merge: the Legacy room too (Book b104's pg "legacy")
             "character" -> setOf("CHARACTER")
             "calendar" -> setOf("CALENDAR")
             "macros" -> setOf("MACROS")              // Spells s10: the Macros room's own guest
+            "collections" -> setOf("COLLECTIONS")    // feat/collections-room: the Collections room's own guest (Character.lua co1)
             "professions" -> setOf("PROFESSIONS")
             "groupfinder" -> setOf("GROUPFINDER")
             "social" -> setOf("SOCIAL")

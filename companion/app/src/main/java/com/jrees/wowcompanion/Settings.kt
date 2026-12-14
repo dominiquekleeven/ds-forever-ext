@@ -12,7 +12,7 @@ import android.content.SharedPreferences
  */
 object Settings {
     private var prefs: SharedPreferences? = null
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     /** the values the indoor / outdoor steppers move through, yards across the map */
     val ZOOM_STEPS_YD = intArrayOf(20, 30, 40, 60, 80, 120, 160, 250, 400, 600, 1000, 1600)
@@ -198,6 +198,18 @@ object Settings {
         set(v) { if (v != lighterMode) { prefs?.edit()?.putBoolean("lighterMode", v)?.apply(); changed() } }
 
     /**
+     * TOOLTIP AT THE RETICLE (issue 566; the user's pick 2026-12-09, "Option, default ON"): the game drops its pointer on camera-stick
+     * input (GamePadCursorAutoDisableSticks), so a unit's tooltip closed and none showed under the camera. On, the game's own
+     * GamePadCursorCentering 1 is written into Config.wtf at the next start (GameConfigWtf.ensure's reticleTooltip): with the controller
+     * the pointer sits at the screen's centre, so the unit under the reticle gets its tooltip as in the game's own controller mode. Off,
+     * the line goes. Default on, for players who never touched it too; their choice wins. Never GamePadCursorCenteredEmulation (clicks).
+     * No add-on writes it.
+     */
+    var reticleTooltip: Boolean
+        get() = prefs?.getBoolean("reticleTooltip", true) ?: true
+        set(v) { if (v != reticleTooltip) { prefs?.edit()?.putBoolean("reticleTooltip", v)?.apply(); changed() } }
+
+    /**
      * HOME MAP: FULL DETAIL (the user, 2026-11-17: "turn this into a Thor based toggle"): Home's open map zooms out past its zone onto the
      * Map room's art, down to the whole world. Unset = DeviceTier.homeMapFullDetail (on for the 16 GB Thor Max, off for the smaller
      * Thors and an unknown RAM). Off = today's lighter map (the zone's minimap tiles, no zoom past the zone); the map controls stay.
@@ -227,6 +239,32 @@ object Settings {
         set(v) { prefs?.edit()?.putBoolean("lowMemGraphics", v)?.apply(); changed() }
 
     /**
+     * COMPRESS IDLE MEMORY (the user's picks 2026-11-23: the Wine helpers' and DS Forever's own idle memory into the Thor's zram when
+     * memory runs low, PageOut; then "Yes, carefully": the game client's COLD memory too, at character select and when memory is
+     * critically low in the world, GamePageOut). Unset = on for the 8 GB Thors (DeviceTier.pageOutDefault), off for the 12 / 16 GB.
+     * The helpers' and the game's part from the next game start (the preload is added at the launch), ours at once.
+     */
+    var pageOut: Boolean
+        get() = prefs?.takeIf { it.contains("pageOut") }?.getBoolean("pageOut", false) ?: DeviceTier.pageOutDefault()
+        set(v) { prefs?.edit()?.putBoolean("pageOut", v)?.apply(); changed() }
+    /** the player chose it (the report says "this Thor's default" otherwise) */
+    val pageOutSet: Boolean get() = prefs?.contains("pageOut") ?: false
+
+    /** SLEEP (the user's ruling 2026-12-05; Settings > Performance > Sleep, [LidSleep]): what a closed lid does; Standard by default */
+    var sleepLevel: LidSleep.Level
+        get() = LidSleep.fromSaved(prefs?.getString("sleepLevel", null))
+        set(v) { if (v != sleepLevel) { prefs?.edit()?.putString("sleepLevel", v.name)?.apply(); changed() } }
+    /** Sleep's Custom level: the rested area's minutes before the logout (0 = at once) and elsewhere's before the safe close */
+    var sleepRestMin: Int
+        get() = LidSleep.snap(prefs?.getInt("sleepRestMin", LidSleep.CUSTOM_REST_DEFAULT) ?: LidSleep.CUSTOM_REST_DEFAULT, LidSleep.REST_STEPS)
+        set(v) { if (v != sleepRestMin) { prefs?.edit()?.putInt("sleepRestMin", LidSleep.snap(v, LidSleep.REST_STEPS))?.apply(); changed() } }
+    var sleepElseMin: Int
+        get() = LidSleep.snap(prefs?.getInt("sleepElseMin", LidSleep.CUSTOM_ELSE_DEFAULT) ?: LidSleep.CUSTOM_ELSE_DEFAULT, LidSleep.ELSE_STEPS)
+        set(v) { if (v != sleepElseMin) { prefs?.edit()?.putInt("sleepElseMin", LidSleep.snap(v, LidSleep.ELSE_STEPS))?.apply(); changed() } }
+    /** the timers the saved level gives (null = Off) */
+    fun sleepTimers(): LidSleep.Timers? = LidSleep.timers(sleepLevel, sleepRestMin, sleepElseMin)
+
+    /**
      * VIDEO MEMORY CAP (#56 G1, the user's approval 2026-11-19; Settings > Performance > Memory): our container tells the game a
      * smaller video memory, by the Thor's RAM (GameVideoMemory.capMb). Our emulator's config, not a game setting. On by default;
      * Off = the driver's own size, as before. From the next game start; Local play only.
@@ -236,11 +274,20 @@ object Settings {
         set(v) { if (v != vramCap) { prefs?.edit()?.putBoolean("vramCap", v)?.apply(); changed() } }
 
     /**
+     * SOUND PATH (the user's pick 2026-12-05, "Lighter sound path"; Settings > Performance > Memory): Standard (the PulseAudio daemon,
+     * the default) or Direct (GNAudio straight to AAudio from the game's process: [SoundPath]). From the next game start; Reset settings
+     * puts it back to Standard (ResetPlan).
+     */
+    var soundPath: SoundPath.Choice
+        get() = SoundPath.resolve(prefs?.getString(SoundPath.KEY, null))
+        set(v) { if (v != soundPath) { prefs?.edit()?.putString(SoundPath.KEY, v.id)?.apply(); changed() } }
+
+    /**
      * GAME ACCOUNT (GitHub #47, 1.0.16 report: "i have more than1 account linked to my battle netaccount and cannot change which one to
      * use"): true = "Ask each time" - before every start GameConfigWtf clears the game's remembered game-account choice in Config.wtf,
-     * so the game's own account-select screen comes up and the player picks there with the pad. False (the default) = "Remembered":
-     * Config.wtf as the game left it, plus (the user's ruling 2026-11-20, A) the player's last-picked game account marked "!" in its
-     * accountList at every start ([gameAccountPick]; GameConfigWtf.markAccount). Account labels are never logged.
+     * so the game's own account-select screen comes up and the player picks there with the pad. False (the default) = "Remembered"
+     * keeps Config.wtf as the game left it. The retained sign-in helper does not pass a remembered account.
+     * Neither retained sign-in route skips the game's account list. Account labels are never logged.
      */
     var gameAccountAsk: Boolean
         get() = prefs?.getBoolean("gameAccountAsk", false) ?: false
@@ -249,9 +296,10 @@ object Settings {
     /**
      * THE LAST-PICKED GAME ACCOUNT (the user's ruling 2026-11-20, A: "Learn the pick automatically ... Store only the account LABEL, in
      * the app's private prefs"): the label the game itself marked in Config.wtf's accountList (WoW1, WoW2 or the account's own name;
-     * GameConfigWtf.accountPickIn), learned at each Play before Config.wtf is written; never typed by the player. Used only with
-     * "Remembered". Never logged, never in a report or diagnostics (write "set" / "unset"); never reset by Reset settings (the sign-in,
-     * as [gameAccountAsk]); forgotten with the saved login ([forgetGameAccountPick]). Null = none learned yet.
+     * GameConfigWtf.accountPickIn), read at Play before Config.wtf is written. The retained helper does not use this label.
+     * Never typed by the player. Never logged,
+     * never in a report or diagnostics (write "set" / "unset"); never reset by Reset settings (the sign-in, as [gameAccountAsk]);
+     * forgotten with the saved login ([forgetGameAccountPick]). Null = none learned yet.
      */
     var gameAccountPick: String?
         get() = prefs?.getString("gameAccountPick", null)?.let(GameConfigWtf::cleanAccountLabel)
@@ -291,6 +339,27 @@ object Settings {
         set(v) { val s = VoiceLanguage.sanitize(v); if (s != voiceLanguage) { prefs?.edit()?.putString(VoiceLanguage.PREF, s)?.apply(); changed() } }
 
     /**
+     * AUTOCORRECT (feat/text-input, the user 2026-12-07: "I want to implement auto correct and suggestions as typing options as well"):
+     * our keyboard corrects a finished word (Space, a comma, "!", "?", Send): a missing space put back ("higuys" -> "hi guys"), a word
+     * Android's spell checker calls a typo, a slip the app's own list knows (Back right after puts the word back);
+     * never a slash command, a link or a name (Typing.guarded). App-wide. ON by default (the user's pick, 2026-12-07); Settings >
+     * General > Typing turns it off.
+     */
+    var autocorrect: Boolean
+        get() = prefs?.getBoolean(KEY_AUTOCORRECT, AUTOCORRECT_DEFAULT) ?: AUTOCORRECT_DEFAULT
+        set(v) { if (v != autocorrect) { prefs?.edit()?.putBoolean(KEY_AUTOCORRECT, v)?.apply(); changed() } }
+
+    /** THE SUGGESTION STRIP over our keyboard's keys (feat/text-input): on by default; off = the keys as before */
+    var typingSuggestions: Boolean
+        get() = prefs?.getBoolean(KEY_SUGGESTIONS, true) ?: true
+        set(v) { if (v != typingSuggestions) { prefs?.edit()?.putBoolean(KEY_SUGGESTIONS, v)?.apply(); changed() } }
+
+    const val KEY_AUTOCORRECT = "autocorrect"
+    const val KEY_SUGGESTIONS = "typingSuggestions"
+    /** autocorrect for a new player (and after Reset settings): ON, the user's pick 2026-12-07 */
+    const val AUTOCORRECT_DEFAULT = true
+
+    /**
      * WINDOWS ID (the user, 2026-11-14: "build it"; the BLZ51914400 wave): which Windows machine identity the game's container shows,
      * from the next game start - "per_install" (the default, 1.0.25's own identity per install) or "original" (v2.3.3's shared prebuilt
      * one). See [WindowsId]; the launcher reads it at each start (MachineIdentityApply).
@@ -302,11 +371,81 @@ object Settings {
     /**
      * BROWSER LOGIN (the user, 2026-11-18: upstream v2.4.5's Browser login, opt-in): Off (the default) = the saved login's private
      * login.txt; On = Blizzard's own sign-in page on the bottom screen, no login.txt. From the next game start. See [BrowserLogin]; the
-     * launcher reads it at each start (BattleNetBrowserLogin).
+     * launcher reads it at each start (BattleNetBrowserLogin). 2026-11-24: shown as "Battle.net sign-in: Saved login / Blizzard's page",
+     * in Settings and on the start screen's Menu (StartMenu.SIGNIN), both this one value.
      */
     var browserLogin: Boolean
         get() = prefs?.getBoolean(BrowserLogin.KEY, false) ?: false
         set(v) { if (v != browserLogin) { prefs?.edit()?.putBoolean(BrowserLogin.KEY, v)?.apply(); changed() } }
+
+    /**
+     * GRAPHICS DRIVER (the user, 2026-11-23: an opt-in test driver beside today's default): "recommended" (the default: the driver each
+     * GPU profile always used) or a test driver's id ([GraphicsDriver.Choice]); this device's, from the next Play. Reset settings puts it
+     * back to Recommended (ResetPlan). The launcher reads it at each start (WoWForeverScreen.withDriverChoice).
+     * 1561 (the owner, 2026-12-02: "Default on the Duo now"): nothing picked on the Duo in a test build = DD-Turnip
+     * ([GraphicsDriver.resolve]); a pick, Recommended too, is saved and always wins, like the render size's.
+     */
+    var graphicsDriver: GraphicsDriver.Choice
+        get() = GraphicsDriver.resolve(prefs?.getString(GraphicsDriver.KEY, null), GraphicsDriver.duoDefault, graphicsDriverDefaultState,
+            watching = GraphicsDriver.launched?.byDefault == true)
+        set(v) { if (v != graphicsDriver || !graphicsDriverPicked) { prefs?.edit()?.putString(GraphicsDriver.KEY, v.id)?.apply(); changed() } }
+
+    /** the player picked a graphics driver (else the device's default applies) */
+    val graphicsDriverPicked: Boolean get() = prefs?.contains(GraphicsDriver.KEY) == true
+
+    /** the Duo default's record ([GraphicsDriver.KEY_DEFAULT_STATE]: trying / ok / failed; null = never started by default) */
+    var graphicsDriverDefaultState: String?
+        get() = prefs?.getString(GraphicsDriver.KEY_DEFAULT_STATE, null)
+        set(v) { prefs?.edit()?.apply { if (v == null) remove(GraphicsDriver.KEY_DEFAULT_STATE) else putString(GraphicsDriver.KEY_DEFAULT_STATE, v) }?.apply() }
+
+    /**
+     * RENDER SIZE (the user's rulings 2026-11-27 on PR 615, based on a pull request by RenaeTheRaven): the lines the game draws at, from
+     * the next game start ([RenderSize]: 1080 / 900 / 720). 720 on every device until the player picks; a pick is kept and always wins.
+     * Reset settings takes it back to the default (ResetPlan). The launcher reads it at each start (WoWForeverScreen.withRenderSize).
+     */
+    var renderSize: Int
+        get() = RenderSize.chosen(prefs?.takeIf { it.contains(RenderSize.KEY) }?.getInt(RenderSize.KEY, RenderSize.DEFAULT))
+        set(v) { if (v in RenderSize.choices() && (v != renderSize || !renderSizePicked)) { prefs?.edit()?.putInt(RenderSize.KEY, v)?.apply(); changed() } }
+
+    /** the player picked a render size (else the default applies) */
+    val renderSizePicked: Boolean get() = prefs?.contains(RenderSize.KEY) == true
+
+    /**
+     * feat/recommended-settings: Render size and Low-memory graphics AS STORED (null = never picked: the default applies), so the
+     * recommended settings' Undo puts back exactly what the player had, a default included
+     */
+    var renderSizeStored: Int?
+        get() = prefs?.takeIf { it.contains(RenderSize.KEY) }?.getInt(RenderSize.KEY, RenderSize.DEFAULT)
+        set(v) { prefs?.edit()?.apply { if (v == null) remove(RenderSize.KEY) else putInt(RenderSize.KEY, v) }?.apply(); changed() }
+    /**
+     * RESAMPLE QUALITY FIDELITYFX (feat/recommended-settings; the user's pick 2026-12-06, "Add the write path"): Use recommended settings
+     * asks for the game's ResampleQuality 3 (FidelityFX), its Undo for the value before it back ([GameConfigWtf.Resample]). The ask is
+     * written into Config.wtf by the launcher at the next game start (GameConfigWtf.ensure, the game closed), then taken
+     * ([resampleTaken]); null = nothing asked. [resampleOurs]: the last start wrote FidelityFX for the recommended settings (its Undo then
+     * asks for the restore)
+     */
+    var resampleAsk: GameConfigWtf.Resample?
+        get() = prefs?.getString("resampleAsk", null)?.let { s -> GameConfigWtf.Resample.values().firstOrNull { it.name == s } }
+        set(v) { prefs?.edit()?.apply { if (v == null) remove("resampleAsk") else putString("resampleAsk", v.name) }?.apply(); changed() }
+    var resampleOurs: Boolean
+        get() = prefs?.getBoolean("resampleOurs", false) ?: false
+        set(v) { prefs?.edit()?.apply { if (v) putBoolean("resampleOurs", true) else remove("resampleOurs") }?.apply(); changed() }
+    /** the launcher: this start's Config.wtf took the ask */
+    fun resampleTaken(ask: GameConfigWtf.Resample) {
+        prefs?.edit()?.apply {
+            remove("resampleAsk")
+            if (ask == GameConfigWtf.Resample.FSR) putBoolean("resampleOurs", true) else remove("resampleOurs")
+        }?.apply()
+        changed()
+    }
+    var lowMemGraphicsStored: Boolean?
+        get() = prefs?.takeIf { it.contains("lowMemGraphics") }?.getBoolean("lowMemGraphics", false)
+        set(v) { prefs?.edit()?.apply { if (v == null) remove("lowMemGraphics") else putBoolean("lowMemGraphics", v) }?.apply(); changed() }
+
+    /** the last game start's driver line (the launcher's watch writes it; the report reads it when no game started in this run) */
+    var graphicsDriverRan: String?
+        get() = prefs?.getString(GraphicsDriver.KEY_RAN, null)
+        set(v) { prefs?.edit()?.apply { if (v == null) remove(GraphicsDriver.KEY_RAN) else putString(GraphicsDriver.KEY_RAN, v) }?.apply() }
 
     /** what the last game start used (the launcher writes it; the report reads it): (mode, time ms, applied ok); null = none yet */
     var windowsIdRan: Triple<String, Long, Boolean>?
@@ -331,7 +470,8 @@ object Settings {
         return ZOOM_STEPS_YD[i]
     }
 
-    fun onChange(l: () -> Unit) { listeners.add(l) }
+    /** returns the listener's removal (HostEnds: a host takes its own off at its end) */
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }
     private fun changed() { for (l in listeners) l() }
     /** Reset settings (ResetRun) removed saved values: every room reads them again */
     fun resetDone() = changed()

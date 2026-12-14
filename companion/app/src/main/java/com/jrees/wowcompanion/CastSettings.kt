@@ -40,7 +40,7 @@ object CastSettings {
     }
 
     private var prefs: SharedPreferences? = null
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     fun init(c: Context) {
         if (prefs == null) prefs = c.applicationContext.getSharedPreferences("cast", Context.MODE_PRIVATE)
@@ -91,7 +91,37 @@ object CastSettings {
         get() = false
         @Suppress("UNUSED_PARAMETER") set(v) {}
 
-    fun onChange(l: () -> Unit) { if (l !in listeners) listeners.add(l) }
+    /**
+     * HOLD TO CAST'S HOLD TIME (the Settings row "Hold time"; Normal by default). PadMap m194 (the user's pick on test 1529: "Yes, rebuild
+     * it that way"): the add-on decides at the RELEASE, by the game's 0.2 s state-driver looks counted while the press was kept - [ticks]
+     * looks = the hold: Short 2 (a hold from 0.2 - 0.4 s held), Normal 3 (0.4 - 0.6 s), Long 4 (0.6 - 0.8 s); the phase of the game's
+     * clock decides inside each range (HoldCast's timing note). The stored names are test 1528's (its 0.3 / 0.4 / 0.55 s): each keeps its
+     * place, so a kept SHORT / NORMAL / LONG reads as 2 / 3 / 4 looks with nothing to convert
+     */
+    enum class HoldTime(val label: String, val ticks: Int) {
+        SHORT("Short", 2), NORMAL("Normal", 3), LONG("Long", 4)
+    }
+    var holdTime: HoldTime
+        get() = enumOr(prefs?.getString("holdTime", null), HoldTime.NORMAL)
+        set(v) { prefs?.edit()?.putString("holdTime", v.name)?.apply(); changed() }
+
+    /**
+     * COOLDOWN NUMBERS (the user, 2026-12-05: "We need to add a setting to show cooldown numbers on both the tap to cast bar and action
+     * bar. My preference is that it hides but others may want it"): Settings > Controller > Buttons "Cooldown numbers", OFF by default,
+     * app-wide. On = the seconds left on each cooling button of the tap-to-cast bar and the controller bar ([CdNumbers]), and the add-on's
+     * top-screen bar too (CompanionHost sends it as PadMap m221's fourth-page code 35 / 36). Kept in memory once read: the bars ask on
+     * every redraw
+     */
+    @Volatile private var cdNumbersKept: Boolean? = null
+    var cdNumbers: Boolean
+        get() = cdNumbersKept ?: prefs?.getBoolean(KEY_CD_NUMBERS, CD_NUMBERS_DEFAULT)?.also { cdNumbersKept = it } ?: CD_NUMBERS_DEFAULT
+        set(v) { prefs?.edit()?.putBoolean(KEY_CD_NUMBERS, v)?.apply(); cdNumbersKept = v; changed() }
+    const val CD_NUMBERS_DEFAULT = false
+    /** a Reset settings run cleared the file under us ([ResetPlan]): the kept value read again, the bars told */
+    fun resetDone() { cdNumbersKept = null; changed() }
+    private const val KEY_CD_NUMBERS = "cdNumbers"
+
+    fun onChange(l: () -> Unit): () -> Unit { if (l !in listeners) listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
     fun removeOnChange(l: () -> Unit) { listeners.remove(l) }
 
     private fun changed() { for (l in listeners.toTypedArray()) l() }

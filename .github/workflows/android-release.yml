@@ -20,7 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Check parallel release gates
-        run: python3 tools/test_ci_workflow.py
+        run: |
+          python3 tools/test_ci_workflow.py
+          python3 tools/test_ci_package.py
       - name: Check bundled addon manifest before building
         run: python3 -c 'from pathlib import Path; from tools.build_release import verify_addon_manifest; verify_addon_manifest(Path("companion"))'
       - uses: actions/setup-java@v6.3.0
@@ -62,7 +64,14 @@ jobs:
             --tests '*QuestieMapMarkersTest' --tests '*HomeQuestCameraTest' --tests '*WowPatchAnswerTest' --tests '*RendererFreezeLocksTest' \
             --tests '*HomeViewsReleasedTest' --tests '*AhSellRefusedShotsTest' --tests '*ProfessionsGatherShotsTest' \
             --tests '*ArtStartupTest' --tests '*BootingSplashViewTest' --tests '*ProblemReportTest' \
-            --tests '*ChooserGridRoomTest' --tests '*WaterDepthTest'
+            --tests '*ChooserGridRoomTest' --tests '*WaterDepthTest' \
+            --tests '*ChatTabsShotsTest' --tests '*SocialFriendsShotsTest' --tests '*DungeonAtlasShotsTest' \
+            --tests '*ProfessionsGuideRoomTest' --tests '*TypingTest' --tests '*TypingSpacesTest' \
+            --tests '*ButtonModesShotsTest' --tests '*TriggerCodeAxisTest' --tests '*OutputQueueStallTest' \
+            --tests '*TextKeysymTest' --tests '*ExternalKeySourceTest' --tests '*BankBuyShotsTest' \
+            --tests '*VendorCostsShotsTest' --tests '*QuestieTabShotsTest' --tests '*DjTabShotsTest' \
+            --tests '*CollectionsShotsTest' --tests '*AuraSheetShotsTest' --tests '*HoldRingFireShotsTest' \
+            --tests '*BagsTrashShotsTest' --tests '*LegacyModelTest'
       - name: Test Questie replacement and Ext update channel
         if: ${{ !cancelled() }}
         env:
@@ -104,7 +113,12 @@ jobs:
             --tests '*ResetPlanTest' --tests '*ResetFlowTest' --tests '*AuctionBuyCellTest' --tests '*AuctionTooltipTest' \
             --tests '*WeaklyTest' --tests '*HomeListenerWiringTest' --tests '*HomeEditWiringTest' \
             --tests '*AhSellGridTest' --tests '*TrTest' --tests '*LtRtStanceBarTest' --tests '*ProfessionsGatherTest' \
-            --tests '*ArtStopAtPlayTest' --tests '*PlayGateTest' --tests '*OptStringOrNullTest'
+            --tests '*ArtStopAtPlayTest' --tests '*PlayGateTest' --tests '*OptStringOrNullTest' \
+            --tests '*ChatTabsTest' --tests '*CollectionsModelTest' --tests '*DungeonJournalTest' --tests '*DjTabTest' \
+            --tests '*ProfessionsGuideTest' --tests '*TrackedRecipesTest' --tests '*TrackedTasksTest' \
+            --tests '*SocialRequestsTest' --tests '*SocialAlliesTest' --tests '*ButtonModesTest' --tests '*HoldEndTest' \
+            --tests '*RecommendedSettingsTest' --tests '*LidSleepTest' --tests '*ConfigWtfAtomicTest' --tests '*LogTrimTest' \
+            --tests '*SoundPathTest' --tests '*LoadingMathTest' --tests '*WingsPlanTest' --tests '*WingsSeamTest' --tests '*TipScrollTest' --tests '*HostEndsTest'
       - name: Test bundled Lua and add-on manifest
         if: ${{ !cancelled() }}
         env:
@@ -145,9 +159,12 @@ jobs:
           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_prof_gather.py
           python3 -B tools/test_performance_hud_horizontal.py
           "$RUNNER_TEMP/lua-tests/bin/python" -B tools/test_hud_switches.py
-          for test in test_controller_situations test_chooser_grid test_realm_key test_roombar_mirror test_combat_top_flag test_pad_order test_map_stale_pend test_aura_container; do
-            "$RUNNER_TEMP/lua-tests/bin/python" -B "tools/$test.py"
-          done
+           for test in test_controller_situations test_chooser_grid test_realm_key test_roombar_mirror test_combat_top_flag test_pad_order test_map_stale_pend test_aura_container; do
+             "$RUNNER_TEMP/lua-tests/bin/python" -B "tools/$test.py"
+           done
+           for test in test_social_requests test_social_window test_trade_currency test_talent_spec test_frame_budget test_button_modes test_hold_jump test_trig_read test_bind_b test_dj_tab test_dungeon_atlas_data test_dungeon_atlas_sim test_collections test_legacy test_levelsmith_hide test_guide_step_aside test_bags_trash test_bags_quest_items test_app_wings test_glyph_set test_hold_cast test_bags_htip test_disenchant_loot_world test_disenchant_next_item test_ms_fill test_prof_fav_world test_prof_prehide_world test_prof_space_world; do
+             "$RUNNER_TEMP/lua-tests/bin/python" -B "tools/$test.py"
+           done
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:

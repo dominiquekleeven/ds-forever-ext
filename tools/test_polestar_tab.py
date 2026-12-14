@@ -710,7 +710,10 @@ def run():
     N.execute('tick(1); tick(1); NOW = NOW + 30; tick(1)')
     chk("... said once: no doc after that", docs(N, n0, "pguide") == [])
 
-    # Check automatic guide changes with the API shape used by Polestar 0.4.
+    # ---- pg3 THE GUIDE THAT FITS NOW AFTER A FINISHED ONE (the user on test 1545, Polestar 0.2.5 -> 0.4.3.1: "after updating my
+    # polestar was stuck on a completed guied instead of shifting to the one that was fitting for me currently"): 0.4's
+    # behavior.guideEnd "ask" loads nothing at a guide's end and its own (hidden) windows offer the next one; the bridge now hands a
+    # finished or no longer matching guide on, by Polestar's own Engine.StartNext / SetGuide, out of combat, never a hand-picked one
     CARRY = r"""
         DONEG = {}
         local E = Polestar.Engine
@@ -723,67 +726,155 @@ def run():
             CALLS[#CALLS + 1] = "StartNext(" .. id .. ")"
             TABS[ACTIVE] = { id = nx }; Polestar.Fire("GUIDE_CHANGED", nx); return true
         end
-        function ACTIVEID() return TABS[ACTIVE] and TABS[ACTIVE].id end
+        function ACTIVEID() return TABS[ACTIVE].id end
     """
 
     def carry(pre, run_ticks=True):
-        runtime = fresh(CARRY + pre)
-        runtime.execute('CALLS = {}')
+        L = fresh(CARRY + pre)
+        L.execute('CALLS = {}')
         if run_ticks:
-            runtime.execute('tick(1); NOW = NOW + 1; tick(1)')
-        return runtime
-
+            # pgk1 (issue 644): pg3 waits for the progress keeper's login look (SETTLE_S = 5 s after Polestar is there)
+            L.execute('tick(1); NOW = NOW + 6; tick(1)')
+        return L
     L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true' % (WF, WF))
-    chk("pg3: a completed guide starts its next guide", "StartNext(%s)" % WF in calls(L)
-        and L.eval('ACTIVEID()') == "forever/alliance/20-30/redridge")
-    chk("pg3: the summary identifies the new guide", last(L, "pguide", 0).get("v") == "pg4"
-        and last(L, "pguide", 0).get("t") == "Redridge")
+    chk("pg3: a finished Westfall at login hands on to its next guide by Polestar's own StartNext (%s, now %s)" % (calls(L), L.eval('ACTIVEID()')),
+        "StartNext(%s)" % WF in calls(L) and L.eval('ACTIVEID()') == "forever/alliance/20-30/redridge")
+    d = last(L, "pguide", 0)
+    chk("pg3: ... and the summary says the new guide (%s)" % (d and d.get("t")), d is not None and d.get("t") == "Redridge" and d.get("v") == "pg4")
+    L = carry('TABS = { { id = "forever/alliance/20-30/redridge" } }; ACTIVE = 1; DONEG["forever/alliance/20-30/redridge"] = true')
+    chk("pg3: a finished guide with no next one: the guide Polestar suggests now, by SetGuide (%s)" % calls(L),
+        calls(L) == ["SetGuide(%s)" % ELW] and L.eval('ACTIVEID()') == ELW)
+    L = carry('TABS = { { id = "forever/horde/1-10/durotar" } }; ACTIVE = 1')
+    chk("pg3: an active guide that no longer matches the character (a Horde guide, an Alliance player): the suggested one (%s)" % calls(L),
+        calls(L) == ["SetGuide(%s)" % ELW])
     L = carry('')
-    chk("pg3: a guide in progress stays selected", calls(L) == [] and L.eval('ACTIVEID()') == ELW)
+    chk("pg3: a guide in progress (Elwynn, 3 of 12): left alone (%s)" % calls(L), calls(L) == [] and L.eval('ACTIVEID()') == ELW)
     L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; COMBAT = true' % (WF, WF))
-    chk("pg3: combat prevents an automatic guide change", calls(L) == [])
+    chk("pg3: in a fight: nothing (%s)" % calls(L), calls(L) == [])
     L.execute('COMBAT = false; NOW = NOW + 20; tick(1)')
-    chk("pg3: a completed guide continues after combat", "StartNext(%s)" % WF in calls(L))
-    L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true' % (WF, WF), False)
+    chk("pg3: ... the fight over: handed on (%s)" % calls(L), "StartNext(%s)" % WF in calls(L))
+    L = carry('ROUTES = {}; DONE["%s"] = { }; for i = 1, 12 do DONE["%s"][i] = true end; DONEG["%s"] = true' % (ELW, ELW, ELW))
+    chk("pg3: a finished guide whose end is a path choice: the choice stays the player's (%s)" % calls(L), calls(L) == [])
+    L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true' % (WF, WF), run_ticks=False)
     L.execute('pcall(WowCompanion.pg.picked, Polestar.Engine, "%s"); tick(1); NOW = NOW + 20; tick(1)' % WF)
-    chk("pg3: a completed guide selected by the player stays selected", calls(L) == [])
+    chk("pg3: a finished guide the player chose by hand (a look back): never moved off (%s)" % calls(L), calls(L) == [])
+    L = carry('TABS = { { id = "forever/horde/1-10/durotar" } }; ACTIVE = 1', run_ticks=False)
+    L.execute('pcall(WowCompanion.pg.picked, Polestar.Engine, "forever/horde/1-10/durotar"); tick(1); NOW = NOW + 20; tick(1)')
+    chk("pg3: a guide chosen by hand and in progress: never overridden, even off-character (%s)" % calls(L), calls(L) == [])
+    L.execute('DONEG["forever/horde/1-10/durotar"] = true; NOW = NOW + 20; tick(1)')
+    chk("pg3: ... once it is finished: handed on (%s)" % calls(L), calls(L) == ["SetGuide(%s)" % ELW])
+    L.execute('CALLS = {}; TABS = { { id = "forever/horde/1-10/durotar" } }; NOW = NOW + 20; tick(1); NOW = NOW + 20; tick(1)')
+    chk("pg3: each guide tried once a session (%s)" % calls(L), calls(L) == [])
+    chk("pg3: never ns.Set (behavior.guideEnd stays the player's: %s)" % L.eval('#SETS'), L.eval('#SETS') == 0)
 
+    # ---- pg4 BETWEEN GUIDES, THE LEVEL UP (the user, 2026-11-30: "When between polestar guides and I get into the level range of the
+    # next guied it should automatically start tracking that guide"): a finished guide whose next one (or Polestar's suggestion) does not
+    # fit yet waits, and the level up (or a new zone) that makes one fit starts it, out of combat; tried a bounded number of times per
+    # level / zone, never on a hand-picked guide in progress; the app is told ("as": the guide started)
+    DUSK = "forever/alliance/30-40/duskwood"
+    RR = "forever/alliance/20-30/redridge"
     BETWEEN = r"""
+        GUIDES["%s"] = { id = "%s", title = "Duskwood", zone = 1431, minLevel = 30, maxLevel = 40, faction = "Alliance",
+            steps = { { title = "Dusk 1", goals = { { t = "kill", text = "Dusk", quest = 300 } } } } }
+        ORDER[#ORDER + 1] = "%s"
         NG_N, SG_N = 0, 0
         ZONE = "Westfall"
         Polestar.Compat.GetZoneText = function() return ZONE end
         local E, G = Polestar.Engine, Polestar.Guides
+        -- Westfall's next (Redridge) is offered from level 20 (a `next` option's `when level>=20`, Own.optionHolds)
         E.NextGuide = function(id)
             NG_N = NG_N + 1
             local gd = GUIDES[id]; if not (gd and gd.next) then return nil end
             if id == "%s" and LEVEL < 20 then return nil end
             return gd.next
         end
+        -- Polestar's suggestion: the guide that fits, else the nearest upcoming one (Guides.Suggestions); the finished Westfall while
+        -- the level is in its range and the player is in Westfall; Duskwood (30-40) after Redridge
         G.Suggestions = function()
             SG_N = SG_N + 1
-            return { LEVEL >= 20 and "forever/alliance/20-30/redridge" or "%s" }
+            if LEVEL >= 20 and LEVEL < 30 and ZONE == "Redridge Mountains" then return { "%s" } end
+            if LEVEL >= 20 then return { "%s" } end
+            if LEVEL >= 10 then return { "%s" } end
+            return { "%s" }
         end
         G.Suggest = function() return G.Suggestions()[1] end
         G.Levels = function(g) return g.minLevel, g.maxLevel end
-    """ % (WF, WF)
-    pre = 'TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; LEVEL = 19' % (WF, WF)
-    L = carry(BETWEEN + pre)
-    chk("pg4: wait while the next guide is above the player level", calls(L) == [])
-    L.execute('LEVEL = 20; fire("PLAYER_LEVEL_UP", 20); tick(1); NOW = NOW + 1; tick(1)')
-    chk("pg4: start the next guide when its level fits", calls(L) == ["StartNext(%s)" % WF])
-    d = last(L, "pguide", 0)
-    chk("pg4: report the guide start", d.get("as") == "Redridge" and isinstance(d.get("an"), int))
+    """ % (DUSK, DUSK, DUSK, WF, RR, DUSK, WF, ELW)
+
+    def between(pre, run_ticks=True):
+        return carry(BETWEEN + pre, run_ticks)
+
+    def lvl(L, n):
+        L.execute('LEVEL = %d; fire("PLAYER_LEVEL_UP", %d); tick(1); NOW = NOW + 1; tick(1)' % (n, n))
+
+    # the chain: Westfall done at 19, Redridge (20-30) offered from 20
+    L = between('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; LEVEL = 19' % (WF, WF))
+    L.execute('NOW = NOW + 20; tick(1); NOW = NOW + 20; tick(1)')
+    chk("pg4: a finished Westfall at 19, its next guide (Redridge 20-30) not offered yet: nothing (%s)" % calls(L),
+        calls(L) == [] and L.eval('ACTIVEID()') == WF)
+    n0 = nsent(L)
+    lvl(L, 20)
+    chk("pg4: ... the level up to 20: Redridge started by Polestar's own StartNext (%s, now %s)" % (calls(L), L.eval('ACTIVEID()')),
+        calls(L) == ["StartNext(%s)" % WF] and L.eval('ACTIVEID()') == RR)
+    d = last(L, "pguide", n0)
+    chk("pg4: ... and the app is told: 'as' = the started guide (%s)" % (d and {k: d.get(k) for k in ("v", "t", "as", "an")}),
+        d is not None and d.get("v") == "pg4" and d.get("as") == "Redridge" and isinstance(d.get("an"), int))
     L.execute('NOW = NOW + 120; tick(1)')
-    chk("pg4: expire the guide-start notification", "as" not in last(L, "pguide", 0))
-    L = carry(BETWEEN + pre)
-    L.execute('for i = 1, 10 do fire("PLAYER_LEVEL_UP", 19); tick(1) end; for i = 1, 40 do NOW = NOW + 15; tick(1) end')
-    chk("pg4: repeated events have a bounded retry count", calls(L) == [] and L.eval('NG_N') <= 3 and L.eval('SG_N') <= 3)
-    L = carry(BETWEEN + pre)
-    L.execute('COMBAT = true; LEVEL = 20; fire("PLAYER_LEVEL_UP", 20); NOW = NOW + 20; tick(1)')
-    chk("pg4: a level-up waits during combat", calls(L) == [])
+    d = last(L, "pguide", 0)
+    chk("pg4: ... said for a short while only (%s)" % (d and d.get("as")), d is not None and "as" not in d)
+    L.execute('CALLS = {}')
+    for _ in range(5):
+        lvl(L, 20)
+    chk("pg4: ... the started guide in progress: more level events change nothing (%s)" % calls(L), calls(L) == [])
+
+    # the suggestion: Redridge done (no next), Duskwood (30-40) suggested as the nearest upcoming guide at 29
+    L = between('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; LEVEL = 29; ZONE = "Duskwood"' % (RR, RR))
+    L.execute('NOW = NOW + 20; tick(1)')
+    chk("pg4: a finished Redridge at 29, the suggestion (Duskwood 30-40) above the level: nothing yet (%s)" % calls(L), calls(L) == [])
+    lvl(L, 30)
+    chk("pg4: ... the level up to 30: Duskwood started by SetGuide, as Polestar's own suggestion does (%s)" % calls(L),
+        calls(L) == ["SetGuide(%s)" % DUSK] and L.eval('ACTIVEID()') == DUSK)
+
+    # no loop: the same level said again and again, minutes of ticks: a bounded number of looks, nothing called
+    L = between('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; LEVEL = 19' % (WF, WF))
+    for _ in range(10):
+        lvl(L, 19)
+    L.execute('for i = 1, 40 do NOW = NOW + 15; tick(1) end')
+    chk("pg4: between guides, the same level over and over: nothing called, at most 3 looks (NextGuide %d, Suggest %d, %s)"
+        % (L.eval('NG_N'), L.eval('SG_N'), calls(L)), calls(L) == [] and L.eval('NG_N') <= 3 and L.eval('SG_N') <= 3)
+
+    # a new zone: Redridge done at 25 in Redridge (the suggestion is Redridge itself); out to Duskwood -> nothing fits (30+); level 30 -> it
+    L = between('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; LEVEL = 25; ZONE = "Redridge Mountains"' % (RR, RR))
+    L.execute('NOW = NOW + 20; tick(1)')
+    chk("pg4: a finished Redridge at 25 in Redridge: nothing (%s)" % calls(L), calls(L) == [])
+    L.execute('ZONE = "Duskwood"; fire("ZONE_CHANGED_NEW_AREA"); tick(1); NOW = NOW + 1; tick(1)')
+    chk("pg4: ... a new zone looks again; Duskwood (30-40) still above 25: nothing (%s, Suggest %d)" % (calls(L), L.eval('SG_N')),
+        calls(L) == [] and L.eval('SG_N') >= 2)
+
+    # a fight: the level up waits for its end
+    L = between('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; LEVEL = 19' % (WF, WF))
+    L.execute('NOW = NOW + 20; tick(1); COMBAT = true')
+    lvl(L, 20)
+    L.execute('NOW = NOW + 20; tick(1)')
+    chk("pg4: the level up in a fight: nothing until it ends (%s)" % calls(L), calls(L) == [])
     L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); tick(1)')
-    chk("pg4: a pending guide starts after combat", calls(L) == ["StartNext(%s)" % WF])
-    chk("pg4: keep the player's guide-end setting", L.eval('#SETS') == 0)
+    chk("pg4: ... the fight over: Redridge started at once (%s)" % calls(L), calls(L) == ["StartNext(%s)" % WF])
+
+    # a guide picked by hand and in progress: never moved by a level up, even one the next guide fits
+    L = between('TABS = { { id = "%s" } }; ACTIVE = 1; LEVEL = 19' % WF, run_ticks=False)
+    L.execute('pcall(WowCompanion.pg.picked, Polestar.Engine, "%s"); tick(1); NOW = NOW + 20; tick(1)' % WF)
+    for n in (20, 21, 30):
+        lvl(L, n)
+    chk("pg4: a hand-picked Westfall in progress: level ups to 20, 21, 30 never move it (%s)" % calls(L),
+        calls(L) == [] and L.eval('ACTIVEID()') == WF)
+
+    # no guide at all: the login leaves it so; a level up into a guide's range starts Polestar's suggestion
+    L = between('TABS = {}; ACTIVE = 1; LEVEL = 9')
+    L.execute('NOW = NOW + 20; tick(1)')
+    chk("pg4: no guide at the login: nothing started (%s)" % calls(L), calls(L) == [])
+    lvl(L, 10)
+    chk("pg4: ... the level up to 10: the suggestion that fits (Westfall 10-20) started (%s)" % calls(L), calls(L) == ["SetGuide(%s)" % WF])
+    chk("pg4: never ns.Set (%s)" % L.eval('#SETS'), L.eval('#SETS') == 0)
 
     # ---- THE PIN GUARD: every Engine / Guides / namespace name WC.pg calls is in the pinned source
     sec = SRC["maproom"]

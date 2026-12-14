@@ -350,7 +350,7 @@ object WowClientDownloader {
     // ------------------------------------------------------------------------------------------------ issue 150: why, and again
 
     /** what kept the patch server's answer away, in the player's words ([patchFailText]) */
-    internal enum class PatchFail { DNS, CONNECT, TLS, TIMEOUT, HTTP, NO_BUILD, OTHER }
+    internal enum class PatchFail { DNS, CONNECT, TLS, TIMEOUT, HTTP, NO_BUILD, NO_SERVERS, OTHER }
 
     internal data class PatchWhy(val fail: PatchFail, val http: Int = 0) {
         /** the setup log's words (no address, no host: the kind and the code) */
@@ -361,6 +361,7 @@ object WowClientDownloader {
             PatchFail.TIMEOUT -> "timed out"
             PatchFail.HTTP -> "HTTP $http"
             PatchFail.NO_BUILD -> "no build row in its answer"
+            PatchFail.NO_SERVERS -> "no download servers in its cdns answer"
             PatchFail.OTHER -> "the connection failed"
         }
     }
@@ -382,6 +383,7 @@ object WowClientDownloader {
         PatchFail.TIMEOUT -> "it took too long. Try again, or try another Wi-Fi."
         PatchFail.HTTP -> "it sent back an error (HTTP ${why.http}). Try again later."
         PatchFail.NO_BUILD -> "it listed no build to install. Try again later."
+        PatchFail.NO_SERVERS -> "it listed no download servers. Try again in a moment."
         PatchFail.OTHER, null -> "the connection failed. Try again, or try another Wi-Fi."
     }
 
@@ -437,11 +439,12 @@ object WowClientDownloader {
             tries++
             val a = remoteAnswer(WowProduct.LAUNCH, row, "", "", null, if (attempt == 0) patchHttp else patchHttpSlow)
             val r = a.result
-            if (r != null && r.remoteBuildConfig.isNotBlank() && r.remoteCdnConfig.isNotBlank()) {
+            if (r != null && r.remoteBuildConfig.isNotBlank() && r.remoteCdnConfig.isNotBlank() && !r.remoteCdnServers.isNullOrBlank()) {
                 if (attempt > 0) Timber.i("install: the patch server answered on try ${attempt + 1}")
                 return r
             }
-            val w = a.why ?: PatchWhy(PatchFail.NO_BUILD)
+            val w = a.why ?: if (r != null && r.remoteBuildConfig.isNotBlank() && r.remoteCdnConfig.isNotBlank()) PatchWhy(PatchFail.NO_SERVERS)
+                else PatchWhy(PatchFail.NO_BUILD)
             why = w
             Timber.w("install: patch check try ${attempt + 1} of $PATCH_TRIES: ${w.logWords}")
         }
@@ -449,8 +452,12 @@ object WowClientDownloader {
     }
 
     /** [stopped]: asked between files; true = stop ([UpdateStopped]; the old install as it was, nothing of it deleted) */
-    fun updateGame(gameRoot: File, target: VersionCheckResult, stopped: () -> Boolean = { false }, onStatus: (String) -> Unit) =
+    fun updateGame(gameRoot: File, target: VersionCheckResult, stopped: () -> Boolean = { false }, onStatus: (String) -> Unit) {
+        check(target.remoteBuildConfig.isNotBlank()) { NO_BUILD_CONFIG }
         sync(gameRoot, target, fresh = false, onStatus, stopped)
+    }
+
+    const val NO_BUILD_CONFIG = "Blizzard's patch server returned no build"
 
     private fun sync(gameRoot: File, target: VersionCheckResult, fresh: Boolean, onStatus: (String) -> Unit, stopped: () -> Boolean = { false }) {
         if (stopped()) throw UpdateStopped()
