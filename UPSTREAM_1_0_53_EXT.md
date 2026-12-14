@@ -1,6 +1,6 @@
 # Upstream 1.0.53 integration
 
-Status: release preparation for Ext.21. Publication is pending. Ext.19 and Ext.20 were not published.
+Status: [Ext.21 published as a test prerelease](https://github.com/dominiquekleeven/ds-forever-ext/releases/tag/v1.0.53-ext.21). Ext.19 and Ext.20 were not published.
 
 | Item | Value |
 | --- | --- |
@@ -8,6 +8,8 @@ Status: release preparation for Ext.21. Publication is pending. Ext.19 and Ext.2
 | Upstream snapshot | `f4f7031aa`, `v1.0.53` |
 | Common source baseline | `7552e1f31`, `v1.0.38` |
 | App version | `1.0.53-ext.21`, code `1541` |
+| Release commit | `d752d0795` |
+| Release CI | [49272841577](https://github.com/dominiquekleeven/ds-forever-ext/actions/runs/49272841577): tests, build, and release passed |
 | Companion set | `533` |
 | Backup and recovery | `/home/apc/infra/backups/ds-upstream53-20261213T115000Z/RECOVERY.md` |
 
@@ -79,7 +81,8 @@ Experimental Mesa and DD-Turnip packages are not added. Existing Ext driver choi
 | Loading release fix | All 11 normal-task tests passed, including the formula comparison; final full-suite measurement: 2.48 ms against the unchanged 6 ms budget |
 | GNAudio public-source build | 72 host tests passed; payload check, ABI, and 16 KB alignment passed |
 | Final source checks | Add-on manifest passed again; whitespace check passed with CRLF allowed and exact licence text excluded; no conflict markers or high-confidence secret matches |
-| Signed APK and device tests | Not run |
+| Signed APK | CI build and package gates passed; published receipt and existing Ext certificate verified |
+| Device tests | Not run; no device connected |
 
 Local JVM checks use the bounded test init script. Earlier runs skipped `checkSessionBridge` because its pinned executable was absent. The helper is now built from unchanged source with the pinned toolchain. Its hash matches the existing pin. Final checks keep the helper gate enabled.
 
@@ -95,7 +98,7 @@ The broad builder test scan found old failures outside the release selection. Th
 
 ## Release limits
 
-The user authorized release fixes and publication on 14 December 2026. A signed Ext prerelease is planned after the automated gates pass. No service change or device install is part of this task. Hardware input, display behavior, performance, and battery use remain unverified.
+The user authorized release fixes and publication on 14 December 2026. Ext.21 was published after all CI gates passed. Its receipt matches the release tag, package, native payloads, and existing Ext signing certificate. APK SHA-256: `bdaab48338f7d75af9d0049c31038f465930863696587448adcbf69f36001eca`. No device install was done. Hardware input, display behavior, performance, and battery use remain unverified.
 
 `tools/build-vulkan-renderer.sh` rebuilds the modern renderer with pinned public dependencies. The release candidate includes the lock fixes in the rebuilt `libvulkan_renderer.so`, SHA-256 `73c1a7857999371985e069674d8e30b69fc5bebbb7b78132018d8e702a20c0b2`. Repeat builds matched. The build uses an out-of-tree source copy because the inherited CMake file also declares an unrelated `winlator` target with absent source files. Static ABI checks passed. Device behavior remains unverified.
 
