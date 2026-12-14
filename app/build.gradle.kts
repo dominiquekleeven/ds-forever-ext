@@ -63,8 +63,8 @@ android {
         manifestPlaceholders["screenOrientation"] = "unspecified"
         buildConfigField("boolean", "XR_BUILD", "false")
 
-        versionCode = 1539
-        versionName = "1.0.53-ext.19"
+        versionCode = 1540
+        versionName = "1.0.53-ext.20"
 
         buildConfigField("boolean", "GOLD", "false")
         // DS Forever's self-update (Track C, the user's rulings 2026-10-12): the PUBLIC release repo "owner/repo" whose latest GitHub
@@ -145,6 +145,8 @@ android {
             // 'extractNativeLibs' was not enough to keep the jniLibs and
             // the libs went missing after adding on-demand feature delivery
             useLegacyPackaging = true
+            // This reviewed binary is already stripped. Keep its verified bytes.
+            keepDebugSymbols += "**/libvulkan_renderer.so"
         }
     }
     testOptions {

@@ -52,6 +52,7 @@ class ParallelReleaseTest(unittest.TestCase):
             self.assertIn(setting, limits)
         app = (Path(__file__).resolve().parents[1] / "app/build.gradle.kts").read_text()
         self.assertEqual(["2g"], re.findall(r'it\.maxHeapSize\s*=\s*"([^"]+)"', app))
+        self.assertIn('keepDebugSymbols += "**/libvulkan_renderer.so"', app)
 
     def test_actions_use_reviewed_node24_versions_and_keep_warning_annotations(self):
         expected = {
